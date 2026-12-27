@@ -4,15 +4,16 @@ A cave survey app for Android tablets, built for the Samsung Galaxy Tab Active l
 gloved hands underground. It follows the usual BRIC4 and DistoX survey workflow, saves everything as readable
 files, runs survey data through Survex, and is built so that no crash can lose a reading.
 
-Status: **early.** Surveys can be made, shots typed in or taken with a BRIC4 over Bluetooth,
-Survex runs on the device, and sketches can be drawn. The BRIC4 link has not been tried with a real instrument yet
+Status: **early.** Surveys can be made, shots typed in or taken over Bluetooth with a BRIC4,
+DistoX (X310), Cavway X1 or Shetland Attack Pony (SAP5, SAP6), Survex runs on the device, and
+sketches can be drawn. None of the instrument links has been tried with a real instrument yet
 (see `docs/INSTRUMENTS.md`).
 
 ## What is here
 
 | Part | What it does |
 |---|---|
-| `lib/` | Everything that isn't screens, as 16 small plain-Kotlin libraries with no Android code (survey data, crash-safe files, the survey store, import and export formats, plots, Survex, stats, sketching, PDF, the BRIC4 protocol, card backup). Each builds and tests on any computer with a JDK and can be lifted into another project on its own: see [docs/REUSE.md](docs/REUSE.md) and the README in each folder. |
+| `lib/` | Everything that isn't screens, as 16 small plain-Kotlin libraries with no Android code (survey data, crash-safe files, the survey store, import and export formats, plots, Survex, stats, sketching, PDF, the instrument protocols, card backup). Each builds and tests on any computer with a JDK and can be lifted into another project on its own: see [docs/REUSE.md](docs/REUSE.md) and the README in each folder. |
 | `lib/*/src/test` | Unit tests, cut-file and corruption tests, and kill-the-app crash tests, next to the code they test. |
 | `core/` | All the libraries in one dependency, which is what the app uses, and the tests that check several libraries together. |
 | `app/` | The Android app: survey list, shot list, typing shots in, editing and deleting, and the recovery screen. |
@@ -23,7 +24,7 @@ Survex runs on the device, and sketches can be drawn. The BRIC4 link has not bee
 | `docs/SKETCH.md` | The sketch screen: the app's own cave symbols and line styles, SVG files with a stroke log, and strokes that follow loop closure. |
 | `docs/IMPORT.md` | Importing Survex, Compass and TopoDroid files as new surveys. |
 | `docs/CARD-BACKUP.md` | The SD card backup: a copy of each survey kept on the card as you go, and restoring from it. |
-| `docs/INSTRUMENTS.md` | The instrument layer, the BRIC4 protocol, how no shot is lost, and what to try with a real BRIC4. |
+| `docs/INSTRUMENTS.md` | The instrument layer, the BRIC4, DistoX, Cavway and SAP protocols, how no shot is lost, and what to try with real instruments. |
 | `docs/REUSE.md` | How to use the libraries in another project, with examples that the tests compile and run. |
 
 ## Building
@@ -57,6 +58,7 @@ GitHub Actions builds both on every push. The debug APK is attached to each run 
 
 ## Licence
 
-GPL-3.0. The app's code, sketch symbols and BRIC4 driver are its own; no code is copied from
-TopoDroid or SexyTopo. It reads TopoDroid's archive files as an import format, and BRIC4 packets as the instrument sends them. It runs
+GPL-3.0. The app's code, sketch symbols and instrument drivers are its own; no code is copied from
+TopoDroid or SexyTopo. The drivers are written from each maker's published protocol (see
+`docs/INSTRUMENTS.md`). It reads TopoDroid's archive files as an import format. It runs
 Survex's cavern (GPL-2.0-or-later, in `survex/`), and the `.3d` reader is adapted from Survex's img.c.

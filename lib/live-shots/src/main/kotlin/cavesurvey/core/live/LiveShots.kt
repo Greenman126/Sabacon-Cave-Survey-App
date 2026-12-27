@@ -13,6 +13,7 @@ import cavesurvey.core.instrument.Bric4Assembler
 import cavesurvey.core.instrument.InstrumentHost
 import cavesurvey.core.instrument.InstrumentReading
 import cavesurvey.core.instrument.LinkState
+import cavesurvey.core.instrument.NewestReading
 import cavesurvey.core.instrument.SaveOutcome
 
 /**
@@ -34,7 +35,7 @@ class LiveShots(private val survey: SurveyFolder) {
         val shots = survey.shots
         if (keptWithoutNumber(shots, r)) return Result(SaveOutcome.ALREADY_HAD)
         val (station, nextStation) = Stations.next(shots)
-        val comment = r.problems.takeIf { it.isNotEmpty() }?.joinToString("; ", prefix = "BRIC4 warning: ")
+        val comment = commentFor(r)
         val run = if (r.scan) emptyList() else matchingRun(shots, station, r)
         val makesLeg = run.size == LEG_SHOTS - 1
         val res = survey.record(
@@ -55,6 +56,13 @@ class LiveShots(private val survey: SurveyFolder) {
                 Result(SaveOutcome.SAVED, res.shot, if (makesLeg) station to nextStation else null)
             }
         }
+    }
+
+    /** The instrument's notes (a mark picked on it), then its warnings: "Backsight; Cavway warning: …". */
+    private fun commentFor(r: InstrumentReading): String? {
+        val parts = r.notes.toMutableList()
+        if (r.problems.isNotEmpty()) parts += r.problems.joinToString("; ", prefix = "${r.instrument} warning: ")
+        return parts.takeIf { it.isNotEmpty() }?.joinToString("; ")
     }
 
     /**
@@ -177,6 +185,17 @@ class SurveyInstrumentHost(
         val recent = saved.toList().takeLast(GAP_WINDOW)
         val gap = if (recent.isEmpty()) null else (recent.first()..recent.last()).firstOrNull { it !in saved }
         return if (gap != null) lastSavedTime(source, gap) else lastSavedTime(source)
+    }
+
+    /**
+     * The newest reading from [source], for spotting one the instrument sent again. Readings
+     * that could not be written yet are tried again first, so a repeat of one that has since
+     * reached the disk is acknowledged.
+     */
+    override fun newestReading(source: String): NewestReading? {
+        if (survey.shots.any { it.unsaved }) survey.retryPending()
+        val s = survey.shots.lastOrNull { it.source == source } ?: return null
+        return NewestReading(s.raw, onDisk = !s.unsaved)
     }
 
     override fun onState(state: LinkState) = stateChanged(state)

@@ -55,11 +55,11 @@ fun linkColor(state: LinkState): Color = if (state is LinkState.Connected) Field
 
 /**
  * The instrument button at the top of the shot list: a small handheld drawn on a toolbar
- * button, with a green dot when the BRIC4 is connected and a red one when it isn't. Its tap
+ * button, with a green dot when an instrument is connected and a red one when it isn't. Its tap
  * area is the full 48 dp, for gloves. Tapping it opens [InstrumentSheet]; when no instrument
  * has been used before, it starts looking straight away, as the old Find BRIC4 button did.
  * A long press opens the same sheet with the remote buttons (Shot, Scan, Laser, Get missed),
- * which most surveyors never use, since the BRIC4's own button takes the shot.
+ * which most surveyors never use, since the instrument's own button takes the shot.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -164,7 +164,7 @@ fun InstrumentSheet(c: InstrumentController, onDismiss: () -> Unit, remote: Bool
     }
 }
 
-/** Shot, Scan, Laser and Get missed: the BRIC4 worked from the screen. */
+/** Shot, Scan, Laser and Get missed: the instrument worked from the screen, as far as it allows. */
 @Composable
 private fun RemoteButtons(c: InstrumentController) {
     val connected = c.state is LinkState.Connected
@@ -202,7 +202,7 @@ private fun ConnectButtons(c: InstrumentController) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (last != null) BigButton("Connect ${if (last.simulated) "practice" else last.name}", { c.connectRemembered() },
             Modifier.fillMaxWidth(), primary = true)
-        BigButton(if (last == null) "Find BRIC4" else "Find others", { c.search() }, Modifier.fillMaxWidth(), primary = last == null)
+        BigButton(if (last == null) "Find instrument" else "Find others", { c.search() }, Modifier.fillMaxWidth(), primary = last == null)
     }
 }
 
@@ -211,11 +211,17 @@ private fun FoundList(c: InstrumentController) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (c.found.none { !it.simulated }) {
             Text(
-                if (c.searching) "Switch the BRIC4 on. It shows up here when found." else "No BRIC4 found. Check it is on, then look again.",
+                if (c.searching) "Switch the instrument on (BRIC4, DistoX, Cavway or SAP). It shows up here when found."
+                else "No instrument found. Check it is on, then look again.",
                 style = MaterialTheme.typography.bodySmall, color = Field.muted,
             )
         }
         for (f in c.found) BigButton(f.label, { c.connect(f) }, Modifier.fillMaxWidth(), primary = !f.simulated)
+        // A DistoX or SAP5 that Android hasn't paired with asks for its PIN while connecting.
+        if (c.found.any { it.kind == "DistoX" || it.kind == "SAP5" }) {
+            Text("If Android asks for a PIN: 0000 for a DistoX, 000000 for a SAP5.",
+                style = MaterialTheme.typography.bodySmall, color = Field.muted)
+        }
         if (c.searching) BigButton("Stop looking", { c.stopSearching() }, Modifier.fillMaxWidth())
         else BigButton("Look again", { c.search() }, Modifier.fillMaxWidth())
     }

@@ -31,6 +31,7 @@ class AndroidBleLink(private val context: Context, private val device: Bluetooth
     private sealed class Op {
         data class Subscribe(val service: UUID, val chr: UUID) : Op()
         class Write(val service: UUID, val chr: UUID, val value: ByteArray) : Op()
+        data class Mtu(val bytes: Int) : Op()
     }
 
     private val thread = HandlerThread("ble-link").apply { start() }
@@ -66,6 +67,10 @@ class AndroidBleLink(private val context: Context, private val device: Bluetooth
     override fun write(service: UUID, characteristic: UUID, value: ByteArray) {
         val copy = value.copyOf()
         h.post { queue += Op.Write(service, characteristic, copy); next() }
+    }
+
+    override fun requestMtu(bytes: Int) {
+        h.post { queue += Op.Mtu(bytes); next() }
     }
 
     override fun close() {
@@ -107,12 +112,18 @@ class AndroidBleLink(private val context: Context, private val device: Bluetooth
         val g = gatt ?: return
         val op = queue.removeFirstOrNull() ?: return
         busy = op
-        arm(OP_MS, "the instrument stopped answering")
+        // Turning on notifications can make Android ask for a PIN (the SAP5's is 000000), and
+        // the person needs time to type it.
+        arm(if (op is Op.Subscribe) SUBSCRIBE_MS else OP_MS, "the instrument stopped answering")
         val started = when (op) {
             is Op.Subscribe -> startSubscribe(g, op)
             is Op.Write -> startWrite(g, op)
+            is Op.Mtu -> g.requestMtu(op.bytes)
         }
-        if (!started) lost("Bluetooth refused a request to the instrument")
+        if (!started) {
+            // A bigger MTU is only a nicety; carry on without it.
+            if (op is Op.Mtu) h.post { opDone(true, "") } else lost("Bluetooth refused a request to the instrument")
+        }
     }
 
     private fun opDone(ok: Boolean, what: String) {
@@ -201,6 +212,11 @@ class AndroidBleLink(private val context: Context, private val device: Bluetooth
             opDone(status == BluetoothGatt.GATT_SUCCESS, "the instrument refused notifications")
         }
 
+        // A device that won't take a bigger MTU keeps the usual one; the driver copes with that.
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) = on {
+            if (busy is Op.Mtu) opDone(true, "")
+        }
+
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) = on {
             opDone(status == BluetoothGatt.GATT_SUCCESS, "the instrument refused a command")
         }
@@ -224,6 +240,7 @@ class AndroidBleLink(private val context: Context, private val device: Bluetooth
         val CCCD: UUID = bleUuid(0x2902)
         const val CONNECT_MS = 20_000L
         const val OP_MS = 6_000L
+        const val SUBSCRIBE_MS = 45_000L
 
         fun describe(status: Int): String = when (status) {
             0 -> "the link closed"

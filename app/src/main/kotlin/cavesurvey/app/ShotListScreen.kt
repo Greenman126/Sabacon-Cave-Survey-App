@@ -267,7 +267,7 @@ private fun ShotTable(shots: List<Shot>, showSplays: Boolean, backsights: Map<Lo
                 style = MaterialTheme.typography.labelMedium, color = Field.muted)
         }
         if (shots.isEmpty()) {
-            Text("No shots yet. Tap the BRIC4 button at the top right to connect, or tap the + button to type one in.", Modifier.padding(16.dp),
+            Text("No shots yet. Tap the instrument button at the top right to connect, or tap the + button to type one in.", Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyLarge, color = Field.muted)
         } else if (rows.isEmpty()) {
             Text("Only splays so far, and they are hidden. Tap the splay button at the top to show them.", Modifier.padding(16.dp),

@@ -1,8 +1,23 @@
 # Instruments
 
-The BRIC4 is the first instrument. Everything instrument-specific sits behind one interface,
-so the DistoX X310 (classic Bluetooth, next), DistoX BLE, Cavway and SAP can be added
-without touching shot entry, storage or Survex.
+The app works with the BRIC4, the DistoX (X310, over classic Bluetooth), the Cavway X1 and
+the Shetland Attack Pony (SAP5 and SAP6). Everything instrument-specific sits behind one
+interface, so shot entry, storage and Survex never see packets or Bluetooth.
+
+| Instrument | Bluetooth | Found by | Written from |
+|---|---|---|---|
+| BRIC4 | LE | name `BRIC4_…`, or its 58d0 service | the BRIC4 wire format below |
+| DistoX X310 (DistoX2), A3 DistoX | classic (serial port) | name `DistoX…`, among paired devices and in a classic search | Beat Heeb's "Inside DistoX2", the communication section |
+| Cavway X1 | LE (Nordic UART service) | name `Cavway…` or `CVWY…` | the maker's "Cavway X1 Communication Protocol" v1.1 ([Cavwaydocs](https://github.com/tswcmpass/Cavwaydocs)) |
+| SAP5 | LE (Nordic UART service) | name `Shetland_…` | the SAP5's open firmware ([furbrain/SAP5](https://github.com/furbrain/SAP5): `firmware/measure.c`, `bt_code/`) |
+| SAP6 | LE (its own survey service) | name `SAP6_…`, or its 137c4435 service | the caveble library the SAP6 runs ([CircuitPython_CaveBLE](https://github.com/furbrain/CircuitPython_CaveBLE)) |
+
+Not yet: the DistoX BLE (the BLE board fitted into a Leica X310). Its maker's protocol PDF is
+attached to [CaveSurvey issue 185](https://github.com/lz1asl/CaveSurvey/issues/185) but
+couldn't be read while this was written, and the app's rule is to work from published
+protocols only, not from other apps' code. Calibration is left out for every instrument:
+the DistoX and Cavway are calibrated as before (the Cavway calibrates itself on the device),
+the SAPs calibrate themselves, and readings don't need it.
 
 ## How the pieces fit
 
@@ -10,13 +25,19 @@ without touching shot entry, storage or Survex.
 |---|---|---|
 | `InstrumentReading`, `InstrumentDriver`, `InstrumentHost` | `lib/instrument/.../instrument/Instrument.kt` | The common interface. A driver turns packets into readings; the host saves them. |
 | `GattLink` | `lib/instrument/.../instrument/GattLink.kt` | A Bluetooth Low Energy link, shared by every BLE instrument. |
-| `AndroidBleLink` | `app/.../instrument/AndroidBleLink.kt` | The Android version: one operation at a time, time limits, notifications or indications as the device offers. |
+| `ByteLink` | `lib/instrument/.../instrument/ByteLink.kt` | A classic Bluetooth serial link (a stream of bytes), for the DistoX. |
+| `AndroidBleLink` | `app/.../instrument/AndroidBleLink.kt` | The Android version: one operation at a time, time limits, notifications or indications as the device offers, and a bigger MTU on request (the Cavway). |
+| `AndroidRfcommLink` | `app/.../instrument/AndroidRfcommLink.kt` | The Android serial link: an RFCOMM socket on the Serial Port Profile. |
+| `PacketDriver` | `lib/instrument/.../instrument/PacketDriver.kt` | What the DistoX, Cavway and SAP drivers share: reconnecting, and acknowledging a reading only once it is on disk. |
+| `DistoX`, `DistoXDriver` | `lib/instrument/.../instrument/DistoX.kt` | The DistoX protocol and driver. |
+| `Cavway`, `CavwayAssembler`, `CavwayDriver` | `lib/instrument/.../instrument/Cavway.kt` | The Cavway protocol, putting its 64-byte records together, and the driver. |
+| `Sap`, `Sap5Driver`, `Sap6Driver` | `lib/instrument/.../instrument/Sap.kt` | The SAP5 and SAP6 protocols and drivers. |
 | `Bric4`, `Bric4Assembler`, `Bric4Driver` | `lib/instrument/.../instrument/` | The BRIC4 protocol, packet assembly, connecting, reconnecting and catching up from its memory. |
-| `InstrumentRegistry` | `lib/instrument/.../instrument/InstrumentRegistry.kt` | Picks the driver from the advertised name (`BRIC4_…`) or service (58d0). |
+| `InstrumentRegistry` | `lib/instrument/.../instrument/InstrumentRegistry.kt` | Picks the driver from the advertised name or service, and says which use classic Bluetooth. |
 | `LiveShots`, `SurveyInstrumentHost` | `lib/live-shots/.../live/LiveShots.kt` | Names stations and makes legs; saves into the open survey. |
 | `InstrumentLedger` | `lib/live-shots/.../live/InstrumentLedger.kt` | Which survey each instrument last sent readings into. |
 | `SimulatedBric4` | `lib/instrument/.../instrument/SimulatedBric4.kt` | A pretend BRIC4 for the tests and for trying the screens (debug builds list it as "Practice BRIC4"). |
-| `InstrumentController`, `InstrumentButton` | `app/.../instrument/` | Finding, permissions and connecting; the instrument button at the top of the shot list (green dot connected, red not). A tap opens connecting; a long press also shows the remote Shot, Scan, Laser and Get missed buttons. |
+| `InstrumentController`, `InstrumentButton` | `app/.../instrument/` | Finding, permissions and connecting; the instrument button at the top of the shot list (green dot connected, red not). A tap opens connecting; a long press also shows the remote Shot, Scan, Laser and Get missed buttons, each live only where the instrument has it. One search finds every kind: a BLE search, plus the paired DistoXs and a classic search. |
 
 The interface uses callbacks on one driver thread rather than Kotlin coroutines, so the core
 stays free of libraries and every test runs on any computer.
@@ -42,9 +63,89 @@ packet is ignored. A laser failure (codes 7 to 13) or a zero distance is not sto
 screen says the shot failed. Sensor warnings (codes 1 to 6, 14, 15) are stored with the
 reading, as a comment such as "BRIC4 warning: magnetometers disagree".
 
+## The DistoX protocol
+
+From Beat Heeb's "Inside DistoX2". The link is classic Bluetooth's Serial Port Profile
+(`00001101-…`); a DistoX2 pairs with the PIN 0000. Every packet is 8 bytes, little-endian.
+Byte 0 holds the type in bits 0 to 5 and a sequence bit in bit 7, which flips for each new
+packet.
+
+| Type | Bytes |
+|---|---|
+| 1, measurement | byte 0 bit 6 is distance bit 16; 1–2 distance; 3–4 declination (azimuth); 5–6 inclination; 7 roll, high byte |
+| 4, vector | 1–2 gravity size; 3–4 magnetic size; 5–6 dip; 7 roll, low byte. Sent after each measurement on the X310 |
+| 2 and 3, calibration | gravity, then magnetic sensor values, and the calibration shot's number |
+| 0x38, memory reply | answer to a memory read (the app makes none) |
+
+Angles are a full turn in 65536: declination 0 north, 0x4000 east; inclination 0x4000 up,
+0xC000 down. The distance is millimetres up to 100 m; above that the count is centimetres
+past 100 m (100001 is 100.01 m, 110000 is 200 m).
+
+The DistoX sends each packet again every 5 seconds until it is acknowledged with one byte:
+the packet's sequence bit, then 1010101 (0x55). The app acknowledges a measurement once it
+is on disk, and vector and calibration packets straight away. Only the measurement is stored
+(roll from its high byte, to 1.4°). Commands: 0x38 take a shot, 0x36 laser on, 0x34 power
+off (0x36 and 0x38 need firmware 2.3 or later). The DistoX has no scan shots.
+
+## The Cavway protocol
+
+From the maker's "Cavway X1 Communication Protocol" v1.1. The Cavway offers the Nordic UART
+service (`6e400001-…`): the app writes to `…0002` and turns on notifications on `…0003`. The
+app asks for a 247-byte MTU, and puts records together from any notification size.
+
+Each shot is a 64-byte record, sent again until acknowledged. Byte 0 is 0x01 for a shot, leg or
+scan point and 0x02 for a calibration sample. Byte 1 holds the flags, active low: bit 7 leg,
+bit 6 scan, bit 5 first point of a scan, bits 3–1 the mark (0 Feature, 1 Ridge, 2 Backsight,
+3 Generic, 7 none), bit 0 calibration. Bytes 2–4 are the distance in millimetres (byte 2 bits
+23–16, byte 3 bits 7–0, byte 4 bits 15–8); 5–6 azimuth, 7–8 inclination (signed), 9–10 roll,
+15–16 dip, all a full turn in 65536. Byte 45 holds accuracy warnings, active low: bit 7 the
+two gravity sensors disagree, 6 the magnetic sensors, 5 dip, 4 the direction.
+
+The app's requests are framed as `data:`, a length byte, the payload, then CR LF. The
+acknowledgement's payload is the record's flags byte with 0x55 set in; the app sends it once
+the shot is on disk (calibration samples straight away, not stored). Commands: 0x36 laser on,
+0x38 take a shot (the app turns the laser on first, half a second before), 0x34 power off.
+
+Scan points become scan shots (splays). A mark goes into the shot's comment ("Backsight"),
+and warnings as "Cavway warning: …". The Cavway's own leg flag is not used: the app makes legs
+from three agreeing shots, as for every instrument.
+
+## The SAP protocols
+
+**SAP5** (its firmware's `make_bt_packet`): a Bluetooth module with the Nordic UART service
+and a PIN of 000000. It notifies DistoX-style 8-byte measurement packets on `…0002`: byte 0 is
+the sequence bit, a "long" bit and type 1; 1–2 the distance in millimetres; 3–4 compass and
+5–6 clino as degrees × 32768 / 180. The firmware sets the long bit for anything over 32.767 m
+while the low 16 bits already hold it, so the app reads the long bit as 65536 only when the low
+16 bits are under 32768. Roll is not sent. There is no acknowledgement: a shot taken while the
+link is down is never sent, and the app can send nothing to it.
+
+**SAP6** (the caveble library): service `137c4435-8a64-4bcb-93f1-3792c6bdc965`, with a leg
+characteristic `…c968` (notify) and a command characteristic `…c967` (write). Each leg is 17
+bytes: a sequence byte, then azimuth, inclination, roll (degrees) and distance (metres) as
+little-endian floats. The SAP6 sends a leg again every 5 seconds until it gets ACK0 (0x55) for
+sequence 0 or ACK1 (0x56) for 1, and keeps up to 20 legs while the link is down. Commands:
+0x38 take a shot, 0x36 laser on, 0x34 power off. The SAP6 reads the command characteristic
+about every 100 ms and only sees the newest value, so the app spaces its writes 250 ms apart.
+
+## Readings sent again
+
+The DistoX, Cavway and SAP6 keep a reading until it is acknowledged, so their safety net is
+simple: the app acknowledges a reading only once it is synced to `shots.log`. If the
+acknowledgement is lost (the link drops, or the app stops), the instrument sends the same
+packet again. It is recognised by being identical to the newest reading from that instrument
+in the survey (for the DistoX that includes the sequence bit), and acknowledged without being
+stored twice. A reading the disk couldn't take yet is not acknowledged; the instrument sends
+it again, the app tries the disk again first, and acknowledges it once it is there.
+
+`NewInstrumentFuzzTest` loses acknowledgements, drops links and restarts the app at random
+while each instrument shoots, and checks every shot ends up in the survey exactly once.
+`NewInstrumentProtocolTest` checks each packet reader against bytes written out by hand from
+the protocol descriptions, including the examples in the Cavway's own document.
+
 ## Units
 
-The BRIC4 sends metres and degrees. Readings are converted into the survey's own units
+Every instrument sends metres and degrees. Readings are converted into the survey's own units
 before they are stored (`LiveShots.inSurveyUnits`): a survey whose `survey.txt` says
 `length=feet` gets feet in `shots.log`, and `survey.svx` tells Survex `*units tape feet`.
 Grads are converted the same way. The `raw` packets keep the instrument's own values.
@@ -118,6 +219,22 @@ Known limits:
 
 The app asks for these the first time the instrument button is tapped, offers to turn Bluetooth on, and
 points to Location settings when needed.
+
+## To try with a real DistoX, Cavway or SAP
+
+None of the new drivers has met a real instrument. Worth checking:
+
+- DistoX X310: it is listed when paired in Android's settings, and also when only switched on
+  (the classic search), and pairing with 0000 works from the app. Shots arrive and the DistoX
+  stops repeating them (its display shows them as sent); switch it off and on, or walk out of
+  range, with shots taken meanwhile: they arrive once. Shot, Laser and Power off from the app.
+- Cavway X1: the name it advertises (the app looks for `Cavway…` or `CVWY…`), whether it takes
+  the 247-byte MTU, and that records stop repeating once acknowledged. Scan mode gives scan
+  shots; a mark shows in the comment. Shot from the app turns the laser on and measures.
+- SAP5: the PIN 000000 prompt while connecting; a shot over 32.8 m reads right.
+- SAP6: legs stop repeating once acknowledged; legs taken while out of range arrive later.
+  Shot, Laser and Power off from the app, and that an acknowledgement and a command close
+  together are both seen.
 
 ## To try with a real BRIC4
 

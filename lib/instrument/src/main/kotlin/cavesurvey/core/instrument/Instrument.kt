@@ -3,7 +3,7 @@ package cavesurvey.core.instrument
 import java.time.LocalDateTime
 
 /**
- * The common instrument layer. Every device (the BRIC4 now, the DistoX X310 and others later)
+ * The common instrument layer. Every device (BRIC4, DistoX, Cavway, SAP)
  * turns what it sends into [InstrumentReading]s and talks to the rest of the app only through
  * [InstrumentHost]. Shot entry, storage and Survex never see packets or Bluetooth.
  *
@@ -36,7 +36,14 @@ data class InstrumentReading(
     val problems: List<String>,
     /** The packets as hex, kept in shots.log so readings can be worked out again later. */
     val raw: String,
+    /** The kind of instrument, in words, for the comment its warnings go into: "BRIC4", "DistoX". */
+    val instrument: String = "BRIC4",
+    /** Other things the instrument said about the shot, such as a mark picked on it ("Backsight"). */
+    val notes: List<String> = emptyList(),
 )
+
+/** The newest reading from one device in the open survey, for spotting one sent again. */
+data class NewestReading(val raw: String?, val onDisk: Boolean)
 
 /** The link to a device, as the screens show it. */
 sealed class LinkState {
@@ -87,6 +94,13 @@ interface InstrumentHost {
      * connecting is noticed. Null when the device has been used for another survey since.
      */
     fun lastSavedIndex(source: String): Long? = null
+
+    /**
+     * The newest reading from [source] in the open survey, saved or still waiting to be saved,
+     * or null if there is none. Instruments that send a reading again until it is acknowledged
+     * (DistoX, Cavway, SAP6) are told apart from a new reading by comparing packets with it.
+     */
+    fun newestReading(source: String): NewestReading? = null
 
     fun onState(state: LinkState)
 

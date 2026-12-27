@@ -27,7 +27,7 @@ program, never linked in), and the `.3d` reader in `lib/survex`, which is adapte
 | [durable](../lib/durable) | `cavesurvey.core.durable` | Crash-safe file writes: append with fsync, atomic replace with backups | nothing |
 | [geometry](../lib/geometry) | `cavesurvey.core.geom` | 2D points, transforms, paths with curves, bounds, flattening | nothing |
 | [survey-model](../lib/survey-model) | `cavesurvey.core` | Shots, the shot log's lines, survey details, station naming, backsights, units | nothing |
-| [instrument](../lib/instrument) | `cavesurvey.core.instrument` | BRIC4 Bluetooth LE protocol and driver, plus a simulated BRIC4 | nothing |
+| [instrument](../lib/instrument) | `cavesurvey.core.instrument` | BRIC4, DistoX, Cavway and SAP protocols and drivers, plus a simulated BRIC4 | nothing |
 | [testkit](../lib/testkit) | `cavesurvey.core.testkit` | Kill a program at a random moment, for crash tests (tests only) | nothing |
 | [plot](../lib/plot) | `cavesurvey.core.plot` | Station positions, extended and projected profiles | survey-model |
 | [pdf](../lib/pdf) | `cavesurvey.core.pdf` | A small PDF writer: pages, paths, text | geometry |

@@ -6,8 +6,8 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * A Bluetooth Low Energy link to one device, shared by every BLE instrument (BRIC4 now;
- * DistoX BLE, Cavway and SAP later). The Android version runs one operation at a time, as
+ * A Bluetooth Low Energy link to one device, shared by every BLE instrument (BRIC4, Cavway,
+ * SAP5 and SAP6). The Android version runs one operation at a time, as
  * Android's Bluetooth stack needs; the simulated BRIC4 implements it for tests.
  *
  * Calls return at once; results arrive on [GattCallback], from any thread.
@@ -25,6 +25,12 @@ interface GattLink {
     /** Turns on notifications (or indications, if that is what the device offers). */
     fun subscribe(service: UUID, characteristic: UUID)
     fun write(service: UUID, characteristic: UUID, value: ByteArray)
+    /**
+     * Asks for room for [bytes] in one notification (Bluetooth's MTU), for devices whose
+     * packets are longer than the usual 20 bytes. Queued like a write; a device that says no
+     * keeps the usual size, and the driver puts its packets together from the pieces.
+     */
+    fun requestMtu(bytes: Int) {}
     /** Disconnects. No more callbacks after this. */
     fun close()
 }
