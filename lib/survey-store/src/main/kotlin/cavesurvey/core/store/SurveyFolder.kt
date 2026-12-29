@@ -4,13 +4,16 @@ import java.io.File
 import java.io.IOException
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import cavesurvey.core.Lengths
 import cavesurvey.core.LogEntry
 import cavesurvey.core.Lrud
 import cavesurvey.core.ReplayWarning
+import cavesurvey.core.SeenReadings
 import cavesurvey.core.Shot
 import cavesurvey.core.ShotFlag
 import cavesurvey.core.ShotKind
@@ -18,6 +21,7 @@ import cavesurvey.core.ShotReducer
 import cavesurvey.core.SurveyInfo
 import cavesurvey.core.durable.Durable
 import cavesurvey.core.formats.SvxWriter
+import cavesurvey.core.importer.SurvexImport
 
 /** What opening a survey found. Anything listed in [problems] sends the app to the recovery screen. */
 data class SurveyCheck(
@@ -29,15 +33,27 @@ data class SurveyCheck(
     val infoRestoredFrom: File?,
     val leftoverTempFiles: List<String>,
     val replayWarnings: List<ReplayWarning>,
+    /** shots.log was gone although survey.svx shows the survey had shots; an empty one was started. */
+    val logMissing: Boolean = false,
+    /** A copy of survey.svx put in backups because it holds shots that shots.log no longer gives. */
+    val svxKept: File? = null,
+    /** How many such shots it holds. */
+    val svxShots: Int = 0,
 ) {
     val problems: List<String>
         get() = buildList {
             if (infoProblem != null) {
-                add(if (infoRestoredFrom != null) "$infoProblem; restored from backup ${infoRestoredFrom.name}"
-                    else "$infoProblem; no good backup, a new one was made from the folder name")
+                add(when (infoRestoredFrom?.name) {
+                    null -> "$infoProblem; no good backup, a new one was made from the folder name. Its lengths are taken as feet"
+                    SurveyFolder.SVX -> "$infoProblem; its name, date, team and units were read back from survey.svx"
+                    else -> "$infoProblem; restored from backup ${infoRestoredFrom.name}"
+                })
             }
+            if (logMissing) add("shots.log is missing, so the survey opens with no shots")
             for (d in damagedLines) add("shots.log line ${d.lineNumber} is damaged (${d.reason}) and was skipped")
             if (endedMidLine) add("shots.log ended part-way through a line, as after a power cut")
+            if (svxKept != null) add("survey.svx still has ${if (svxShots == 1) "a shot" else "$svxShots shots"} that shots.log no longer gives. " +
+                "A copy was kept as backups/${svxKept.name}, which Import can read")
         }
 
     val isClean: Boolean get() = problems.isEmpty()
@@ -119,13 +135,12 @@ class SurveyFolder private constructor(
     private val entries = ArrayList<LogEntry>()
     private val pending = ArrayList<LogEntry>()
     private var nextSeq = 1L
-    private var dedupe = HashSet<String>()
     /**
      * The shots as the log gives them. Each change makes a new one and never alters an old
      * one, so screens read it without taking the lock: a reading being synced, or survey.svx
      * being written, never holds up a frame.
      */
-    @Volatile private var reduced: ShotReducer.Result = ShotReducer.Result(emptyList(), emptyList(), emptySet())
+    @Volatile private var reduced: ShotReducer.Result = ShotReducer.Result(emptyList(), emptyList(), SeenReadings())
     @Volatile private var pendingSize = 0
 
     /**
@@ -153,29 +168,64 @@ class SurveyFolder private constructor(
     private fun load() {
         val leftovers = removeLeftoverTempFiles()
         val loaded = infoFile.read()
-        info = loaded.info ?: SurveyInfo(name = folder.name)
+        // survey.svx is worked out from the other files, so it can stand in for one that is lost.
+        val svxFile = File(folder, SVX)
+        val fromSvx = if (loaded.info != null || !svxFile.isFile) null
+            else try { SurvexImport.appDetails(svxFile.readText(Charsets.UTF_8)) } catch (_: IOException) { null }
+        val logMissing = !log.exists()
+        if (logMissing) log.create()
+        val read = log.read()
+        info = loaded.info ?: fromSvx ?: SurveyInfo(name = folder.name, lengthUnit = Lengths.NEW_SURVEY_UNIT,
+            date = read.entries.firstOrNull()?.time?.atZone(java.time.ZoneId.systemDefault())?.toLocalDate() ?: LocalDate.now())
         if (loaded.problem != null) {
             // Put a good survey.txt back. The damaged one, if any, goes to backups first.
             infoFile.write(info)
         }
-        if (!log.exists()) log.create()
-        val read = log.read()
         entries.clear()
         entries.addAll(read.entries)
         // Never reuse a number, even one that may belong to a damaged line.
         nextSeq = maxOf(read.maxSeq, read.lineCount.toLong()) + 1
         recompute()
+        // The next save rewrites survey.svx from shots.log. Where the log has lost something, keep
+        // the copy that may still have it.
+        val lost = if (logMissing || read.damaged.isNotEmpty() || read.linesGone) shotsOnlyInSvx(svxFile) else 0
+        val kept = if (lost > 0) keepSvx(svxFile) else null
         check = SurveyCheck(
             folder = folder,
             shotsRead = read.entries.count { it is LogEntry.Reading },
             damagedLines = read.damaged,
             endedMidLine = read.endsMidLine,
             infoProblem = loaded.problem,
-            infoRestoredFrom = loaded.fromBackup,
+            infoRestoredFrom = loaded.fromBackup ?: svxFile.takeIf { fromSvx != null },
             leftoverTempFiles = leftovers,
             replayWarnings = reduced.warnings,
+            logMissing = logMissing && lost > 0,
+            svxKept = kept,
+            svxShots = if (kept != null) lost else 0,
         )
     }
+
+    /** How many shots survey.svx holds that the shots as shots.log gives them now don't. */
+    private fun shotsOnlyInSvx(svx: File): Int {
+        fun shots(text: String) = text.lineSequence().map { it.trimEnd('\r').removePrefix("; excluded: ") }
+            .filter { it.isNotBlank() && it[0] != ';' && it[0] != '*' }.toList()
+        return try {
+            if (!svx.isFile) return 0
+            val have = shots(SvxWriter.write(info, reduced.shots, appVersion)).toHashSet()
+            shots(svx.readText(Charsets.UTF_8)).count { it !in have }
+        } catch (_: IOException) { 0 }
+    }
+
+    /** Copies survey.svx into backups, unless the very same copy is there already. */
+    private fun keepSvx(svx: File): File? = try {
+        val backups = File(folder, BACKUPS)
+        val bytes = svx.readBytes()
+        Durable.backupsOf(SVX, backups).firstOrNull { it.length() == bytes.size.toLong() && it.readBytes().contentEquals(bytes) }
+            ?: run {
+                Durable.keepBackup(svx, backups, keep = 20)
+                Durable.backupsOf(SVX, backups).lastOrNull()
+            }
+    } catch (_: IOException) { null }
 
     private fun removeLeftoverTempFiles(): List<String> {
         val removed = ArrayList<String>()
@@ -192,7 +242,6 @@ class SurveyFolder private constructor(
     private fun recompute() {
         val pendingSeqs = pending.map { it.seq }.toSet()
         val r = ShotReducer.reduce(entries + pending, pendingSeqs)
-        dedupe = HashSet(r.dedupeKeys)
         pendingSize = pending.size
         reduced = r
         svxGeneration++
@@ -212,28 +261,27 @@ class SurveyFolder private constructor(
         // Checked here, with a plain message, rather than deep in writing the line.
         require(distance.isFinite() && azimuth.isFinite() && clino.isFinite()) { "a reading must be numbers: $distance $azimuth $clino" }
         require(roll?.isFinite() != false && dip?.isFinite() != false) { "roll and dip must be numbers" }
-        val key = if (source != null && index != null) "$source#$index" else null
-        if (key != null && key in dedupe) {
-            // Sent again because it was not acknowledged: only in memory still, unless saving it works now.
-            if (pending.isNotEmpty() && retryPending() > 0) heldWith(source, index)?.let {
-                return RecordResult.Pending(it, IOException("this reading is still waiting to be saved"))
-            }
-            return RecordResult.Duplicate(key)
-        }
-        val e = LogEntry.Reading(nextSeq++, now(), kind, distance, azimuth, clino,
+        val e = asSaved(LogEntry.Reading(nextSeq, now(), kind, distance, azimuth, clino,
             from = from?.trim()?.ifEmpty { null }, to = to?.trim()?.ifEmpty { null },
             source = source, index = index, roll = roll, dip = dip,
-            comment = comment?.ifBlank { null }, raw = raw)
+            comment = comment?.ifBlank { null }, raw = raw)) as LogEntry.Reading
+        reduced.seen.repeatOf(e)?.let { first ->
+            // Sent again because it was not acknowledged: only in memory still, unless saving it works now.
+            if (pending.isNotEmpty() && retryPending() > 0) held(first.seq)?.let {
+                return RecordResult.Pending(it, IOException("this reading is still waiting to be saved"))
+            }
+            return RecordResult.Duplicate(e.dedupeKey!!)
+        }
+        nextSeq++
         val err = appendOrHold(e)
         val shot = reduced.shots.last { it.id == e.seq }
         return if (err == null) RecordResult.Saved(shot) else RecordResult.Pending(shot, err)
     }
 
-    /** The shot with this instrument number, if it or the edit that gave it the number isn't on disk yet. */
-    private fun heldWith(source: String?, index: Long?): Shot? =
-        reduced.shots.firstOrNull { it.source == source && it.index == index }?.takeIf { s ->
-            pending.any { it.seq == s.id || (it is LogEntry.Edit && it.target == s.id && "idx" in it.changes) }
-        }
+    /** The shot [id], if it or the edit that gave it its instrument number isn't on disk yet. */
+    private fun held(id: Long): Shot? =
+        if (pending.none { it.seq == id || (it is LogEntry.Edit && it.target == id && "idx" in it.changes) }) null
+        else reduced.shots.firstOrNull { it.id == id }
 
     @Synchronized
     fun edit(shotId: Long, changes: Map<String, String?>): IOException? {

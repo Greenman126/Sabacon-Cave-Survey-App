@@ -30,6 +30,55 @@ data class Shot(
     val isLeg: Boolean get() = !from.isNullOrEmpty() && !to.isNullOrEmpty()
 }
 
+/**
+ * The instrument readings a survey holds, by instrument and shot number, to tell a reading that
+ * was sent twice from a new one. The number alone isn't enough: an instrument whose numbers start
+ * again (after a reset, or another one with the same name) gives new shots the numbers of old
+ * ones, and those must be kept.
+ */
+class SeenReadings {
+    private val byKey = HashMap<String, LogEntry.Reading>()
+
+    /** The number of readings held. */
+    val size: Int get() = byKey.size
+
+    /** The reading already held that [r] repeats, or null when [r] is new. */
+    fun repeatOf(r: LogEntry.Reading, key: String? = r.dedupeKey): LogEntry.Reading? {
+        if (key == null) return null
+        var k: String = key
+        var n = 1
+        while (true) {
+            val held = byKey[k] ?: return null
+            if (sameMeasurement(held, r)) return held
+            k = "$key~${++n}"
+        }
+    }
+
+    /** Holds [r]; false when it is one already held. */
+    fun add(r: LogEntry.Reading, key: String? = r.dedupeKey): Boolean {
+        if (key == null) return true
+        var k: String = key
+        var n = 1
+        while (true) {
+            val held = byKey.putIfAbsent(k, r) ?: return true
+            if (sameMeasurement(held, r)) return false
+            k = "$key~${++n}"
+        }
+    }
+
+    private fun sameMeasurement(a: LogEntry.Reading, b: LogEntry.Reading): Boolean =
+        a.distance == b.distance && a.azimuth == b.azimuth && a.clino == b.clino ||
+            clock(a).let { it != null && it == clock(b) }
+
+    /** The instrument's own clock stamp, which opens the packets a reading keeps; null when there is none. */
+    private fun clock(r: LogEntry.Reading): String? = r.raw?.takeIf { it.length >= CLOCK_HEX }?.substring(0, CLOCK_HEX)
+
+    private companion object {
+        /** 8 bytes, as hex. */
+        const val CLOCK_HEX = 16
+    }
+}
+
 data class ReplayWarning(val seq: Long, val message: String)
 
 /** Works out the current shot list from the log, oldest first. */
@@ -37,7 +86,8 @@ object ShotReducer {
     data class Result(
         val shots: List<Shot>,
         val warnings: List<ReplayWarning>,
-        val dedupeKeys: Set<String>,
+        /** The numbered instrument readings among them, for spotting one that is sent again. */
+        val seen: SeenReadings,
         /** Passage sizes typed in, by station. Sides not typed are null. */
         val lruds: Map<String, Lrud> = emptyMap(),
     )
@@ -45,16 +95,18 @@ object ShotReducer {
     fun reduce(entries: List<LogEntry>, unsavedSeqs: Set<Long> = emptySet()): Result {
         val byId = LinkedHashMap<Long, Shot>()
         val warnings = ArrayList<ReplayWarning>()
-        val keys = HashSet<String>()
+        val seen = SeenReadings()
+        /** Readings kept without their instrument number, which an edit may give one. */
+        val unnumbered = HashMap<Long, LogEntry.Reading>()
         val lruds = LinkedHashMap<String, Lrud>()
         for (e in entries.sortedBy { it.seq }) {
             when (e) {
                 is LogEntry.Reading -> {
-                    val key = e.dedupeKey
-                    if (key != null && !keys.add(key)) {
-                        warnings += ReplayWarning(e.seq, "reading $key was sent twice; the second copy is ignored")
+                    if (!seen.add(e)) {
+                        warnings += ReplayWarning(e.seq, "reading ${e.dedupeKey} was sent twice; the second copy is ignored")
                         continue
                     }
+                    if (e.source != null && e.index == null) unnumbered[e.seq] = e
                     byId[e.seq] = Shot(
                         id = e.seq, time = e.time, kind = e.kind,
                         from = e.from, to = if (e.kind == ShotKind.SCAN) null else e.to,
@@ -70,7 +122,9 @@ object ShotReducer {
                     val edited = applyEdit(s, e)
                     // A reading first kept without its instrument number (the link dropped part
                     // way through) gets it here, and from then on counts as that reading.
-                    if (edited.index != null && s.index == null && edited.source != null) keys += "${edited.source}#${edited.index}"
+                    if (edited.index != null && s.index == null && edited.source != null) {
+                        unnumbered[e.target]?.let { seen.add(it, "${edited.source}#${edited.index}") }
+                    }
                     byId[e.target] = edited
                 }
                 is LogEntry.Delete -> {
@@ -90,7 +144,7 @@ object ShotReducer {
                 }
             }
         }
-        return Result(byId.values.toList(), warnings, keys, lruds)
+        return Result(byId.values.toList(), warnings, seen, lruds)
     }
 
     private fun finite(v: String?): Double? = v?.fastDoubleOrNull()?.takeIf { it.isFinite() }

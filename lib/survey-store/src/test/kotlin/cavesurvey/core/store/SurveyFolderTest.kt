@@ -115,9 +115,17 @@ class SurveyFolderTest {
         File(s.folder, SurveyInfoFile.NAME).delete()
         File(s.folder, SurveyFolder.BACKUPS).deleteRecursively()
         val again = SurveyFolder.open(s.folder)
-        assertEquals("Upper-Series", again.info.name)
+        assertEquals("Upper Series", again.info.name, "survey.svx still says")
         assertEquals(1, again.shots.size)
         assertEquals(1, again.check.problems.size)
+        // With survey.svx gone too there is only the folder's name.
+        File(s.folder, SurveyInfoFile.NAME).delete()
+        File(s.folder, SurveyFolder.BACKUPS).deleteRecursively()
+        File(s.folder, SurveyFolder.SVX).delete()
+        val bare = SurveyFolder.open(s.folder)
+        assertEquals("Upper-Series", bare.info.name)
+        assertEquals(1, bare.shots.size)
+        assertEquals(1, bare.check.problems.size)
     }
 
     @Test

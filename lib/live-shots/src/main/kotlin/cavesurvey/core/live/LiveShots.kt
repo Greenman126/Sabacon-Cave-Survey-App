@@ -89,14 +89,16 @@ class LiveShots(private val survey: SurveyFolder) {
      * shot's first packet, what arrived is kept (so nothing is lost), but without the shot
      * number, which comes in the second packet. The memory catch-up then sends the whole shot
      * again with its number; it is the same measurement (the same first packet: clock stamp
-     * and readings), so it is not stored a second time. Returns the copy kept, or null.
+     * and readings), so it is not stored a second time. A copy deleted meanwhile counts too, and
+     * stays deleted: the catch-up must not bring back what someone threw away. Returns the copy
+     * kept, or null.
      */
     private fun keptWithoutNumber(shots: List<Shot>, r: InstrumentReading): Shot? {
         if (r.index == null) return null
         val first = r.raw.substringBefore(cavesurvey.core.instrument.Bric4Assembler.RAW_SEPARATOR)
         if (first.isEmpty()) return null
         return shots.firstOrNull { s ->
-            s.index == null && s.source == r.source && !s.deleted &&
+            s.index == null && s.source == r.source &&
                 s.raw?.substringBefore(cavesurvey.core.instrument.Bric4Assembler.RAW_SEPARATOR) == first
         }
     }

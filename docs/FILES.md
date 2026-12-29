@@ -41,9 +41,28 @@ With SD card backup on, a copy of each survey folder (without `backups/`) is kep
   a warning and the rest of the file is read normally. No reading is ever deleted from the
   file; only a write that failed (a full disk) is taken back, and tried again whole. The very
   same line twice counts once.
+- Two readings with the same `src` and `idx` are one reading sent twice when their numbers, or the
+  instrument's clock (the first 16 characters of `raw`), are the same. Otherwise the instrument
+  started its numbers again and both count. Builds before 29 December 2026 skip the second.
 - Lines starting with `#` are notes. `# damaged lines seen: 12` is added when the recovery
   screen has shown line 12 as damaged and you tapped Continue, so it isn't shown again. New
   damage still is.
+
+## When a file is lost or damaged
+
+Opening a survey uses what its other files still know, says so on the recovery screen, and writes
+over nothing that may be the last copy:
+
+- `survey.txt`: the newest good backup. If it was never changed it has none, and then the name, cave,
+  date, team, units, declination and comment are read back from `survey.svx`. Without that either, the
+  folder's name is used, with the date of the first shot and lengths in feet.
+- `shots.log`: lines that can't be read are skipped. If `survey.svx` still has shots that the log has
+  lost, or the whole log is gone, a copy of it is kept in `backups/` before the app writes it again.
+  **Import** reads that copy.
+- A sketch's SVG: the newest good backup, and the log's changes since.
+
+A shot or stroke the disk wouldn't take is only in memory. The survey, or the sketch, then stays
+open until it is saved.
 
 The current shot list is worked out by reading the file from the top. Entry numbers are
 never reused, even after damage.

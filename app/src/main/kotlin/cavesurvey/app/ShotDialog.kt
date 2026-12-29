@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cavesurvey.core.Decimals
 import cavesurvey.core.Lengths
 import cavesurvey.core.Shot
 import cavesurvey.core.ShotFlag
@@ -87,7 +88,7 @@ fun ShotForm(
     var splay by remember { mutableStateOf(initial?.isSplay ?: false) }
     var to by remember { mutableStateOf(initial?.to ?: suggestedTo) }
     var dist by remember { mutableStateOf(initial?.let { fmt(it.distance, 3) } ?: "") }
-    var azi by remember { mutableStateOf(initial?.let { fmt(it.azimuth, 2) } ?: "") }
+    var azi by remember { mutableStateOf(initial?.let { azimuthText(it.azimuth) } ?: "") }
     var inc by remember { mutableStateOf(initial?.let { fmt(it.clino, 2) } ?: "") }
     var comment by remember { mutableStateOf(initial?.comment ?: "") }
     var flags by remember { mutableStateOf(initial?.flags ?: emptySet()) }
@@ -223,13 +224,16 @@ private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Uni
     }
 }
 
+/** An azimuth as the form shows it. One just under north (359.997) is 0.00: 360 can't be typed or saved. */
+internal fun azimuthText(a: Double) = Decimals.bearing(a, 2)
+
 /** Only what changed goes into the log, as one edit entry. */
 fun changesFor(shot: Shot, r: ShotInput): Map<String, String?> {
     val c = LinkedHashMap<String, String?>()
     if (r.from != shot.from) c["from"] = r.from
     if (r.to != shot.to) c["to"] = r.to
     if (fmt(r.distance, 3) != fmt(shot.distance, 3)) c["dist"] = fmt(r.distance, 3)
-    if (fmt(r.azimuth, 2) != fmt(shot.azimuth, 2)) c["az"] = fmt(r.azimuth, 2)
+    if (azimuthText(r.azimuth) != azimuthText(shot.azimuth)) c["az"] = azimuthText(r.azimuth)
     if (fmt(r.clino, 2) != fmt(shot.clino, 2)) c["inc"] = fmt(r.clino, 2)
     if (r.comment != shot.comment) c["comment"] = r.comment
     if (r.flags != shot.flags) c["flags"] = ShotFlag.format(r.flags)

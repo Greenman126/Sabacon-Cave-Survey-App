@@ -19,6 +19,8 @@ class FileCardFolder(val root: File) : CardFolder {
     var failNext: ((op: String, path: String) -> Boolean)? = null
     /** Every create, delete and rename, in order. */
     val ops = ArrayList<String>()
+    /** Bytes written to the card so far. */
+    var written = 0L
 
     private fun f(path: String) = if (path.isEmpty()) root else File(root, path)
     private fun used(): Long = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
@@ -70,6 +72,7 @@ class FileCardFolder(val root: File) : CardFolder {
             throw IOException("write failed: ENOSPC (No space left on device)")
         }
         file.writeBytes(bytes)
+        written += bytes.size
         ops += "create $path"
     }
 

@@ -72,15 +72,15 @@ object TopoDroidImport {
         var declination: Double? = null
         var comment = ""
         val rows = ArrayList<Row>()
-        for (line in sql.lines()) {
-            val t = line.trim()
-            if (!t.startsWith("INSERT", ignoreCase = true)) continue
+        var unread = 0
+        for (t in statements(sql)) {
             val words = t.split(' ', limit = 4)
             if (words.size < 4) continue
             val table = words[2]
-            val v = values(words[3]) ?: continue
+            val v = values(words[3]) ?: Values(emptyList())
             when (table) {
                 "surveys" -> {
+                    if (v.size == 0) { notes += "The archive's survey details couldn't be read; check the date, team and declination."; continue }
                     name = v.str(1).ifEmpty { name }
                     date = v.str(2).let { SurvexImport.parseDate(it.trim()) }
                     team = v.str(3)
@@ -92,9 +92,12 @@ object TopoDroidImport {
                     comment = v.str(k)
                 }
                 "shots" -> {
-                    if (v.size < 16) continue
-                    rows += Row(v.long(1) ?: continue, v.str(2).trim(), v.str(3).trim(),
-                        v.num(4) ?: continue, v.num(5) ?: continue, v.num(6) ?: continue,
+                    val id = v.long(1)
+                    val d = v.num(4)
+                    val b = v.num(5)
+                    val c = v.num(6)
+                    if (v.size < 16 || id == null || d == null || b == null || c == null) { unread++; continue }
+                    rows += Row(id, v.str(2).trim(), v.str(3).trim(), d, b, c,
                         v.long(11) ?: 1, v.long(12) ?: 0, v.long(13) ?: 0, v.long(14) ?: 0, v.str(15))
                 }
             }
@@ -107,7 +110,12 @@ object TopoDroidImport {
         var deleted = 0
         var blank = 0
         for (r in rows) {
-            if (r.status != 0L) { deleted++; continue }
+            if (r.status != 0L) {
+                deleted++
+                // Shots with no stations after a deleted leg were its own, never the leg before it.
+                if (r.from.isNotEmpty() && r.to.isNotEmpty()) lastLeg = null
+                continue
+            }
             val flags = buildSet {
                 if (r.flag and 1L != 0L) add(ShotFlag.SURFACE)
                 if (r.flag and 2L != 0L) add(ShotFlag.DUPLICATE)
@@ -134,6 +142,7 @@ object TopoDroidImport {
             }
         }
         if (deleted > 0) notes += "$deleted shot${if (deleted == 1) "" else "s"} TopoDroid had deleted or marked as overshoots were left out."
+        if (unread > 0) notes += "$unread shot${if (unread == 1) "" else "s"} couldn't be read, as from a damaged archive, and ${if (unread == 1) "was" else "were"} left out."
         if (blank > 0) notes += "$blank shot${if (blank == 1) "" else "s"} with no station were left out."
         if (shots.isEmpty()) return null
         val info = SurveyInfo(
@@ -146,6 +155,29 @@ object TopoDroidImport {
         )
         notes += "TopoDroid keeps metres; lengths came in as feet."
         return ImportedSurvey(info, shots, notes.distinct())
+    }
+
+    /**
+     * The archive's INSERT statements. A comment of several lines makes one run over several
+     * lines of the file: it goes on while a double quote is open (those inside a comment are
+     * written as an escape character). One cut short stops where the next INSERT starts.
+     */
+    private fun statements(sql: String): List<String> {
+        val out = ArrayList<String>()
+        val now = StringBuilder()
+        var quotes = 0
+        for (line in sql.lines()) {
+            val starts = line.trimStart().startsWith("INSERT ", ignoreCase = true)
+            when {
+                starts -> { if (now.isNotEmpty()) out += now.toString().trim(); now.setLength(0); quotes = 0; now.append(line.trimStart()) }
+                now.isNotEmpty() -> now.append('\n').append(line)
+                else -> continue
+            }
+            quotes += line.count { it == '"' }
+            if (quotes % 2 == 0) { out += now.toString().trim(); now.setLength(0) }
+        }
+        if (now.isNotEmpty()) out += now.toString().trim()
+        return out
     }
 
     /** The values in `( 1, "a", 2.5 )`, with TopoDroid's escape character turned back into a double quote. */

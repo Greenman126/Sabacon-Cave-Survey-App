@@ -68,12 +68,12 @@ object SvxWriter {
             if (legsOnly && (s.isSplay || s.kind == ShotKind.SCAN || s.from.isNullOrBlank() ||
                     s.to.isNullOrBlank() || ShotFlag.EXCLUDED in s.flags)) continue
             val from = s.from?.let { names.svx(it) }
+            val comment = s.comment?.takeIf { !legsOnly }?.let { " ; " + it.replace('\n', ' ').replace('\r', ' ') } ?: ""
             if (from == null) {
-                appendLine("; no station yet: " + measure(s))
+                appendLine("; no station yet: " + measure(s) + comment)
                 continue
             }
             val to = if (s.isSplay || s.kind == ShotKind.SCAN) "-" else names.svx(s.to!!) ?: "-"
-            val comment = s.comment?.takeIf { !legsOnly }?.let { " ; " + it.replace('\n', ' ').replace('\r', ' ') } ?: ""
             val text = "$from $to ${measure(s)}$comment"
             if (ShotFlag.EXCLUDED in s.flags) {
                 appendLine("; excluded: $text")

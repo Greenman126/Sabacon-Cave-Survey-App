@@ -202,8 +202,8 @@ object Bric4 {
  */
 class Bric4Assembler(private val source: String) {
 
-    /** Results of feeding a packet: a finished measurement and/or a failed shot. */
-    data class Out(val reading: InstrumentReading? = null, val failed: String? = null)
+    /** Results of feeding a packet: a finished measurement, or a failed shot with its number where it came. */
+    data class Out(val reading: InstrumentReading? = null, val failed: String? = null, val failedIndex: Long? = null)
 
     /** The measurement being put together. */
     private class Open(val primary: ByteArray) { var meta: ByteArray? = null }
@@ -247,10 +247,10 @@ class Bric4Assembler(private val source: String) {
         val meta = m.meta?.let(Bric4::meta)
         val who = if (meta != null) "BRIC4 shot ${meta.index}" else "A BRIC4 shot"
 
-        problems.firstOrNull { it.laserFailed }?.let { return Out(failed = "$who failed: ${it.text}. Take it again.") }
+        problems.firstOrNull { it.laserFailed }?.let { return Out(failed = "$who failed: ${it.text}. Take it again.", failedIndex = meta?.index) }
         val numbers = doubleArrayOf(prim.distance, prim.azimuth, prim.clino)
         if (numbers.any { !it.isFinite() } || prim.distance <= MIN_DISTANCE_M) {
-            return Out(failed = "$who gave no distance. Take it again.")
+            return Out(failed = "$who gave no distance. Take it again.", failedIndex = meta?.index)
         }
         return Out(reading = InstrumentReading(
             source = source,
