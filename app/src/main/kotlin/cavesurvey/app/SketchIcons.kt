@@ -145,6 +145,12 @@ object SketchIcons {
         moveTo(9f, 20f); lineTo(4f, 20f); lineTo(4f, 15f)
     })
 
+    /** Draft walls: a station's splays, with a dashed wall along their ends. */
+    val draftWalls = icon("draftWalls", {
+        moveTo(12f, 17f); lineTo(4.5f, 9.5f); moveTo(12f, 17f); lineTo(12f, 8f); moveTo(12f, 17f); lineTo(19.5f, 9.5f)
+        moveTo(2.5f, 7.5f); lineTo(5.5f, 5.8f); moveTo(9.5f, 4.6f); lineTo(14.5f, 4.6f); moveTo(18.5f, 5.8f); lineTo(21.5f, 7.5f)
+    }, { circle(12f, 18f, 2.6f) })
+
     /** Paper size: a page. */
     val paper = icon("paper", {
         moveTo(6f, 3f); lineTo(14f, 3f); lineTo(19f, 8f); lineTo(19f, 21f); lineTo(6f, 21f); close()

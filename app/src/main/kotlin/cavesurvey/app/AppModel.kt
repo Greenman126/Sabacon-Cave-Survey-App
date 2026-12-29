@@ -81,6 +81,15 @@ class AppModel(
     var showSplays by mutableStateOf(app.showSplays)
         private set
 
+    /** Draft walls from the splays, to draw over on the sketch. */
+    var draftWalls by mutableStateOf(app.draftWalls)
+        private set
+
+    fun toggleDraftWalls() {
+        draftWalls = !draftWalls
+        app.draftWalls = draftWalls
+    }
+
     fun toggleSplays() {
         showSplays = !showSplays
         app.showSplays = showSplays
