@@ -32,6 +32,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cavesurvey.core.Lengths
 import cavesurvey.core.Shot
+import cavesurvey.core.SurveyInfo
+import cavesurvey.core.plot.BadLoop
+import cavesurvey.core.plot.Blunders
 import cavesurvey.core.stats.StatsFormat
 import cavesurvey.core.stats.SurveyStats
 import cavesurvey.core.survex.CavernMessage
@@ -45,8 +48,9 @@ data class SurvexLine(val text: String, val colour: Color, val hasDetails: Boole
 /**
  * [stats], when given and worked out from this Survex run, supplies the loop count and the
  * worst closure, so a leg shot three times or shot back isn't counted as a loop of its own.
+ * [bad] are the loops that close badly; the first one's likeliest leg is named.
  */
-fun survexLine(r: SurvexResult?, busy: Boolean, current: Boolean, stats: SurveyStats? = null): SurvexLine {
+fun survexLine(r: SurvexResult?, busy: Boolean, current: Boolean, stats: SurveyStats? = null, bad: List<BadLoop> = emptyList()): SurvexLine {
     if (r == null) return SurvexLine("Survex: working it out…", Field.muted, false)
     val updating = if (busy || !current) " (updating…)" else ""
     val errors = r.errors.size
@@ -65,7 +69,8 @@ fun survexLine(r: SurvexResult?, busy: Boolean, current: Boolean, stats: SurveyS
                 else -> plural(loops, "loop")
             }
             val warnText = if (warnings > 0) ", ${plural(warnings, "warning")}" else ""
-            SurvexLine("Survex: $loopText$warnText$updating", if (warnings > 0) Field.accent else Field.good, true)
+            val check = bad.firstOrNull()?.suspects?.firstOrNull()?.let { ". Check ${it.from} → ${it.to}" } ?: ""
+            SurvexLine("Survex: $loopText$warnText$check$updating", if (warnings > 0 || bad.isNotEmpty()) Field.accent else Field.good, true)
         }
     }
 }
@@ -103,7 +108,8 @@ fun SurvexStrip(model: AppModel, modifier: Modifier = Modifier) {
     val stats = rememberWorkedOut<SurveyStats?>(survey.shots.size >= MANY_SHOTS, null, model.revision, r) {
         SurveyStats.of(survey.info, survey.shots, r)
     }
-    val line = survexLine(r, model.survexBusy, current, stats)
+    val bad = rememberBadLoops(model)
+    val line = survexLine(r, model.survexBusy, current, stats, bad)
     var open by remember { mutableStateOf(false) }
     Column(
         modifier.fillMaxWidth().heightIn(min = Field.touch)
@@ -121,14 +127,36 @@ fun SurvexStrip(model: AppModel, modifier: Modifier = Modifier) {
                 overflow = TextOverflow.Ellipsis)
         }
     }
-    if (open && r != null) SurvexDialog(r, survey.shots, onDismiss = { open = false }, lengthUnit = survey.info.lengthUnit)
+    if (open && r != null) SurvexDialog(r, survey.shots, onDismiss = { open = false }, lengthUnit = survey.info.lengthUnit,
+        bad = bad, info = survey.info)
+}
+
+/** The survey's badly closing loops, each with the legs most likely wrong. */
+@Composable
+fun rememberBadLoops(model: AppModel): List<BadLoop> {
+    val survey = model.survey ?: return emptyList()
+    val shots = remember(model.revision) { survey.shots }
+    return rememberWorkedOut(shots.size >= MANY_SHOTS, emptyList(), shots, survey.info) { runCatching { Blunders.find(survey.info, shots) }.getOrDefault(emptyList()) }
+}
+
+/** What a badly closing loop says, and the leg most likely wrong. */
+@Composable
+fun BadLoopNote(loop: BadLoop, info: SurveyInfo, others: Boolean) {
+    val first = loop.suspects.firstOrNull()
+    Text(loop.inWords(info) + if (first == null) ". No single leg explains it: there may be two mistakes." else "", style = MaterialTheme.typography.bodySmall, color = Field.muted)
+    if (first == null) return
+    Text("Check ${first.from} → ${first.to}: ${first.inWords(info)}.", style = MaterialTheme.typography.bodyMedium, color = Field.warnText)
+    val rest = loop.suspects.drop(1)
+    if (others) for (s in rest) Text("Or ${s.from} → ${s.to}: ${s.inWords(info)}.", style = MaterialTheme.typography.bodySmall, color = Field.muted)
+    else if (rest.isNotEmpty() && !loop.clear) Text("Or ${rest.joinToString(" or ") { "${it.from} → ${it.to}" }}.", style = MaterialTheme.typography.bodySmall, color = Field.muted)
 }
 
 /** Loop closures, Survex's errors and warnings tied to their shots, and cavern's own output. */
 @Composable
-fun SurvexDialog(r: SurvexResult, shots: List<Shot>, onDismiss: () -> Unit, lengthUnit: String = Lengths.METRES) {
+fun SurvexDialog(r: SurvexResult, shots: List<Shot>, onDismiss: () -> Unit, lengthUnit: String = Lengths.METRES,
+                 bad: List<BadLoop> = emptyList(), info: SurveyInfo? = null) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        SurvexDetails(r, shots, onDismiss, Modifier.padding(16.dp).widthIn(max = 720.dp), lengthUnit)
+        SurvexDetails(r, shots, onDismiss, Modifier.padding(16.dp).widthIn(max = 720.dp), lengthUnit, bad, info)
     }
 }
 
@@ -136,6 +164,8 @@ fun SurvexDialog(r: SurvexResult, shots: List<Shot>, onDismiss: () -> Unit, leng
 fun SurvexDetails(
     r: SurvexResult, shots: List<Shot>, onDismiss: () -> Unit, modifier: Modifier = Modifier,
     lengthUnit: String = Lengths.METRES,
+    /** The loops that close badly, with the legs to check. */
+    bad: List<BadLoop> = emptyList(), info: SurveyInfo? = null,
 ) {
     var showOutput by remember { mutableStateOf(false) }
     val byId = remember(shots) { shots.associateBy { it.id } }
@@ -176,6 +206,11 @@ fun SurvexDetails(
                     Text("Fix the shot and Survex runs again. Until then the lineplot uses the simple traverse.",
                         style = MaterialTheme.typography.bodySmall, color = Field.muted)
                 }
+            }
+            if (bad.isNotEmpty() && info != null) {
+                Section(if (bad.size == 1) "A loop closes badly" else "${bad.size} loops close badly, worst first")
+                for (loop in bad.take(10)) Column(Modifier.fillMaxWidth().background(Field.surface, RoundedCornerShape(12.dp)).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) { BadLoopNote(loop, info, others = true) }
             }
             if (r.processed) {
                 Section(if (r.loops.isEmpty()) "Loops: none yet" else "Loops, worst first")

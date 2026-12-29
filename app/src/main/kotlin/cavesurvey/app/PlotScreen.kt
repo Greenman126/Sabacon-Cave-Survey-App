@@ -73,6 +73,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -149,17 +150,34 @@ private class Drawing(
     val fitKey: Any? = null,
     /** The turn this was drawn at, for the compass axes; null for the plan and extended profile. */
     val turn: Turn? = null,
+    /** The legs with their own place in this view, where a leg isn't simply drawn from station to station. */
+    private val placed: Map<Set<String>, FloatArray> = emptyMap(),
 ) {
     fun station(i: Int) = Offset(stations[2 * i], stations[2 * i + 1])
+
+    private val index by lazy { HashMap<String, Int>(names.size * 2).also { for ((i, n) in names.withIndex()) it[n] = i } }
+
+    /** Where the [legs], each between two stations, are drawn: four numbers for each that is. */
+    fun placesOf(legs: Collection<Pair<String, String>>): FloatArray {
+        val out = PointNumbers()
+        for ((a, b) in legs) {
+            val own = if (placed.isEmpty()) null else placed[setOf(a, b)]
+            if (own != null) { out.add(own[0], own[1]); out.add(own[2], own[3]); continue }
+            val i = index[a] ?: continue; val j = index[b] ?: continue
+            out.add(stations[2 * i], stations[2 * i + 1]); out.add(stations[2 * j], stations[2 * j + 1])
+        }
+        return out.toArray()
+    }
 }
 
 /** Collects points as plain numbers, the way the screen draws them, with nothing made per point. */
 private class PointNumbers {
     private var numbers = FloatArray(256)
     private var size = 0
-    fun add(x: Double, y: Double) {
+    fun add(x: Double, y: Double) = add(x.toFloat(), y.toFloat())
+    fun add(x: Float, y: Float) {
         if (size + 2 > numbers.size) numbers = numbers.copyOf(numbers.size * 2)
-        numbers[size++] = x.toFloat(); numbers[size++] = y.toFloat()
+        numbers[size++] = x; numbers[size++] = y
     }
     fun toArray(): FloatArray = numbers.copyOf(size)
 }
@@ -284,6 +302,13 @@ fun PlotScreen(
         }
     }
 
+    // Every leg of a loop that closes badly stands out, and the one most likely wrong most of all.
+    val bad = rememberBadLoops(model)
+    val badLegs = remember(bad) { bad.flatMapTo(LinkedHashSet()) { it.legs } }
+    val badLoops = remember(drawing, badLegs) { drawing?.takeIf { badLegs.isNotEmpty() }?.placesOf(badLegs) ?: FloatArray(0) }
+    val toCheck = remember(bad) { bad.mapNotNull { it.suspects.firstOrNull() }.map { it.from to it.to } }
+    val wrong = remember(drawing, toCheck) { drawing?.takeIf { toCheck.isNotEmpty() }?.placesOf(toCheck) ?: FloatArray(0) }
+
     BoxWithConstraints(Modifier.fillMaxSize().testTag(PLOT_TAG)) {
         val wide = maxWidth >= 720.dp
         Column(Modifier.fillMaxSize()) {
@@ -334,7 +359,7 @@ fun PlotScreen(
                     failure != null -> Message("The plot could not be drawn (${failure.message}). Your shots are not affected.")
                     drawing == null || drawing.names.isEmpty() ->
                         Message("No shots to draw yet. Add a leg on the shot list and it shows here.")
-                    else -> PlotCanvas(drawing, view, showSplays, showLabels, selected, { selected = it }, unit, clear, frame, keys, controls,
+                    else -> PlotCanvas(drawing, view, showSplays, showLabels, selected, { selected = it }, unit, clear, frame, keys, controls, badLoops, wrong, toCheck.take(3).flatMap { listOf(it.first, it.second) },
                         onTurn = { dx, dy ->
                             spin = false
                             turnFacing = normalizeBearing((turnFacing ?: shownFacing) + dx)
@@ -342,11 +367,15 @@ fun PlotScreen(
                         },
                         info = {
                             // Over a map only a picked station says anything: the hints would cover it.
-                            if (bars || selected != null) InfoPanel(plot!!, view, selected, unit) { station ->
+                            if (bars || selected != null) InfoPanel(plot!!, view, selected, unit, bad.isNotEmpty() && selected == null, {
+                                BadLoopNote(bad.first(), survey.info, others = false)
+                            }) { station ->
                                 LrudEditor(station, typedLruds[station], sizes?.estimated?.get(station), unit) {
                                     model.setLrud(station, it)
                                 }
-                            }
+                            } else if (bad.isNotEmpty() && frame != PlotFrame.GLANCE) Column(
+                                Modifier.background(Field.panel.copy(alpha = 0.92f), RoundedCornerShape(Field.corner)).padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) { BadLoopNote(bad.first(), survey.info, others = false) }
                         })
                 }
                 if (frame == PlotFrame.MAP) Column(Modifier.align(Alignment.TopStart).padding(clear).padding(8.dp),
@@ -476,6 +505,11 @@ private fun PlotCanvas(
     frame: PlotFrame,
     keys: Boolean,
     controls: ViewControls,
+    /** The legs of loops that close badly, four numbers each, and of those the ones most likely wrong. */
+    badLoops: FloatArray,
+    wrong: FloatArray,
+    /** Stations whose names go on before the others', where there isn't room for all. */
+    namedFirst: List<String>,
     /** Called as one finger drags the 3D view: degrees to turn the bearing and the tilt by. */
     onTurn: (Double, Double) -> Unit,
     info: @Composable () -> Unit,
@@ -623,6 +657,8 @@ private fun PlotCanvas(
                 scale(scale, -scale, pivot = Offset.Zero)
             }) {
                 val round = StrokeCap.Round
+                // A broad band behind a badly closing loop, solid, so where its legs meet looks like the rest.
+                drawNumbers(PointMode.Lines, badLoops, lerp(look.background, Field.danger, 0.55f), 12f * px / scale, round, paint)
                 if (showSplays) drawNumbers(PointMode.Lines, drawing.splays, Field.muted.copy(alpha = 0.6f), 1.2f * px / scale, round, paint)
                 drawNumbers(PointMode.Lines, drawing.far, Field.text.copy(alpha = 0.42f), 2f * px / scale, round, paint)
                 drawNumbers(PointMode.Lines, drawing.legs, Field.text, 2.5f * px / scale, round, paint)
@@ -630,6 +666,7 @@ private fun PlotCanvas(
                 val dash = 8f * px / scale
                 drawNumbers(PointMode.Lines, drawing.closers, Field.accent, 2f * px / scale, StrokeCap.Butt, paint,
                     PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
+                drawNumbers(PointMode.Lines, wrong, Field.danger, 5f * px / scale, round, paint)
                 drawNumbers(PointMode.Points, drawing.stations, Field.accent, 9f * px / scale, round, paint)
             }
 
@@ -647,12 +684,12 @@ private fun PlotCanvas(
 
             if (showLabels) {
                 // Labels that would overlap one already drawn are skipped, so a crowded plot
-                // stays readable; zoom in to see them. The chosen station's label goes first.
+                // stays readable; zoom in to see them. The chosen station's label goes first, then those of a leg to check.
                 val placed = LabelSpace(64f * px)
                 var drawn = 0
-                val chosen = selected?.let { drawing.names.indexOf(it) } ?: -1
-                for (k in (if (chosen >= 0) -1 else 0) until drawing.names.size) {
-                    val i = if (k < 0) chosen else k
+                val first = (listOfNotNull(selected) + namedFirst).map { drawing.names.indexOf(it) }.filter { it >= 0 }
+                for (k in -first.size until drawing.names.size) {
+                    val i = if (k < 0) first[k + first.size] else k
                     if (drawn >= 400) break
                     val at = toScreen(drawing.station(i))
                     if (at.x < -40 || at.y < -40 || at.x > canvasSize.width + 40 || at.y > canvasSize.height + 40) continue
@@ -694,6 +731,8 @@ private fun PlotCanvas(
 
 @Composable
 private fun InfoPanel(plot: PlotData, view: PlotView, selected: String?, unit: String,
+                      /** A loop closes badly: [badLoop] says so in place of the plain line about the miss. */
+                      bad: Boolean, badLoop: @Composable () -> Unit,
                       lrud: @Composable (String) -> Unit) {
     val layout = plot.layout
     val u = Lengths.short(unit)
@@ -706,6 +745,8 @@ private fun InfoPanel(plot: PlotData, view: PlotView, selected: String?, unit: S
                 "${len(abs(s.at.y), 1)} $u ${if (s.at.y >= 0) "north" else "south"}, " +
                 "${len(abs(s.at.z), 1)} $u ${if (s.at.z >= 0) "above" else "below"} station $o")
         }
+        // The loop to check says enough at once, and takes the room.
+        if (bad) return@buildList
         val worst = layout.misclosures.maxByOrNull { it.relative }
         if (worst != null) {
             val others = layout.misclosures.size - 1
@@ -727,6 +768,7 @@ private fun InfoPanel(plot: PlotData, view: PlotView, selected: String?, unit: S
         Modifier.background(Field.panel.copy(alpha = 0.92f), RoundedCornerShape(Field.corner)).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        if (bad) badLoop()
         lines.forEachIndexed { i, line ->
             Text(line, style = MaterialTheme.typography.bodySmall,
                 color = if (i == 0 && selected != null) Field.text else Field.muted)
@@ -861,7 +903,8 @@ private fun profileDrawing(d: PlotData): Drawing {
     val splays = PointNumbers()
     for (s in p.splays) { splays.add(s.start.s, s.start.z); splays.add(s.end.s, s.end.z) }
     val at = stations.toArray(); val shots = splays.toArray(); val loops = closers.toArray()
-    return Drawing(p.stations.keys.toList(), at, legs.toArray(), FloatArray(0), loops, shots, bounds(at, shots, loops), d.layout.origin)
+    return Drawing(p.stations.keys.toList(), at, legs.toArray(), FloatArray(0), loops, shots, bounds(at, shots, loops), d.layout.origin,
+        placed = p.legs.filter { it.closesLoop }.associate { setOf(it.from, it.to) to floatArrayOf(it.start.s.toFloat(), it.start.z.toFloat(), it.end.s.toFloat(), it.end.z.toFloat()) })
 }
 
 /**
