@@ -59,7 +59,7 @@ jobs:
         run: |
           mkdir -p looks
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
-          for look in big side night; do
+          for look in big side night radial; do
             ./gradlew :app:assembleDebug -Plook=$look
             cp app/build/outputs/apk/debug/*.apk "looks/cave-survey-$look.apk"
             "$apksigner" verify --print-certs "looks/cave-survey-$look.apk" | grep -qi "e82b4e21b353c7bdba51ae8f391fb6c74ecffbbbaf2fa7e9e506ee2a52321e34"
@@ -79,6 +79,10 @@ jobs:
       - name: Keep the Night APK
         uses: actions/upload-artifact@v4
         with: { name: look-3-night-apk, path: looks/cave-survey-night.apk }
+
+      - name: Keep the Radial APK
+        uses: actions/upload-artifact@v4
+        with: { name: look-4-radial-apk, path: looks/cave-survey-radial.apk }
 
       - name: Keep the test reports
         if: always()

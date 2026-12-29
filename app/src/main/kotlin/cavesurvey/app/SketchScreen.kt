@@ -158,6 +158,14 @@ class SketchUi(initial: Toolbar) {
     var panel by mutableStateOf<BarPanel?>(null)
     /** Where the drawing last was on the canvas; not state, so drawing it never redraws. For tests. */
     internal var canvasView: CanvasView? = null
+    /** A line is being drawn or erased now, so what floats over the drawing fades. */
+    var busy by mutableStateOf(false)
+    /** Which eight of a longer toolbar row the ring shows. */
+    var ringPage by mutableStateOf(0)
+    /** The open ring, in the Radial look. */
+    val ring = RingState()
+    /** The drawing's zoom, for the ring. */
+    val view = ViewControls()
 }
 
 /** The canvas's view of the page: [scale] screen pixels per page metre, page 0,0 at [pan]. */
@@ -230,14 +238,16 @@ fun SketchScreen(model: AppModel, ui: SketchUi = remember { SketchUi(Toolbar.loa
         if (ui.selected != null && sel == null) ui.selected = null
         // The chosen item's panel shows only while an item is chosen, so the drawing keeps the room.
         val chosen = sel?.takeIf { ui.mode == SketchMode.SELECT || ui.mode == SketchMode.EDIT }
-        Column(Modifier.fillMaxSize()) {
+        val canvas: @Composable () -> Unit = { SketchCanvas(session, ui, placed?.centreline, survey.info.lengthUnit, loops) }
+        if (Field.look.layout == Setout.RADIAL) RadialSketch(model, session, ui, wide, chosen, canvas)
+        else Column(Modifier.fillMaxSize()) {
             // Big buttons still all fit across a small phone: seven tools at most in a row.
             val tool = if (wide) Dp.Unspecified else (width - 16.dp - 12.dp) / 7
             CompositionLocalProvider(LocalToolWidth provides tool) { TopBar(model, session, ui, wide, pane, nameFits = !wide || width >= (Field.button + 2.dp) * 15 + 110.dp) }
             HorizontalDivider(color = Field.line)
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
-                    SketchCanvas(session, ui, placed?.centreline, survey.info.lengthUnit, loops)
+                    canvas()
                     ui.panel?.let { BarPanelOverCanvas(session, ui, it) }
                 }
                 if (wide && chosen != null) Column(
@@ -267,13 +277,16 @@ fun SketchScreen(model: AppModel, ui: SketchUi = remember { SketchUi(Toolbar.loa
 private class Placed(val frames: LegFrames, val centreline: SketchSvg.Centreline, val final: Boolean,
     val layout: cavesurvey.core.plot.Layout)
 
+/** Whether the drawing is saved, and which scrap this is when there are several. */
+private fun statusOf(session: SketchSession): String = when {
+    !session.loaded -> "Opening…"
+    session.unsaved > 0 -> "${plural(session.unsaved, "change")} not saved yet"
+    else -> "Saved · ${plural(session.items.size, "item")}"
+}.let { if (session.scraps.size > 1) "${session.nameOf(session.scrap)} · ${session.scraps.indexOf(session.scrap) + 1} of ${session.scraps.size} · $it" else it }
+
 @Composable
 private fun TopBar(model: AppModel, session: SketchSession, ui: SketchUi, wide: Boolean, pane: Boolean, nameFits: Boolean) {
-    val status = when {
-        !session.loaded -> "Opening…"
-        session.unsaved > 0 -> "${plural(session.unsaved, "change")} not saved yet"
-        else -> "Saved · ${plural(session.items.size, "item")}"
-    }.let { if (session.scraps.size > 1) "${session.nameOf(session.scrap)} · ${session.scraps.indexOf(session.scrap) + 1} of ${session.scraps.size} · $it" else it }
+    val status = statusOf(session)
     // The tools sit at the top; the bar under the drawing picks symbols and how new lines look. Sideways
     // everything fits on one row; upright the tools get a row of their own under the name.
     // Hold an icon to see its name.
@@ -488,6 +501,7 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
     var eraserAt by remember { mutableStateOf<Offset?>(null) }
     var dragged by remember { mutableStateOf<SketchItem?>(null) }
     val density = LocalDensity.current.density
+    val radial = Field.look.layout == Setout.RADIAL
     // Room for every station name on the screen, so they aren't measured again for every frame.
     val measurer = rememberTextMeasurer(cacheSize = 400)
     val renderer = session.renderer
@@ -518,8 +532,8 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
         centreline?.legs?.forEach { (p, q) -> val lb = PageBox(p.x, p.y, p.x, p.y).include(q); b = b?.union(lb) ?: lb }
         val box = b ?: PageBox(-5.0, -5.0, 5.0, 5.0)
         val w = max(box.width, 4.0); val h = max(box.height, 4.0)
-        // The zoom buttons stand at the right edge; the drawing fits beside them.
-        val clear = (Field.button + 12.dp).value * density
+        // The zoom buttons stand at the right edge; the drawing fits beside them. On a ring they take no room.
+        val clear = if (radial) 0f else (Field.button + 12.dp).value * density
         val s = min((size.width - clear) * 0.9 / w, size.height * 0.85 / h).toFloat().coerceIn(2f, 4000f)
         scale = s
         pan = Offset((size.width - clear) / 2f - box.centerX.toFloat() * s, size.height / 2f - ((box.top + box.bottom) / 2).toFloat() * s)
@@ -606,6 +620,7 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
                         var last = down.position
                         var multi = false
                         var moved = false
+                        var taken = false
                         // Select mode: a press on the chosen item drags it, or one of its points.
                         val chosen = ui.selected?.let { id -> itemsNow.firstOrNull { it.id == id } }
                         val grab = if (mode == SketchMode.SELECT && chosen != null) grabOf(chosen, toPage(down.position), tol, renderer) else null
@@ -624,6 +639,8 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
                             if (pressed.isEmpty()) {
                                 // The line ends where the pen lifted, even if that is nearer than the preset's spacing.
                                 val up = event.changes.firstOrNull()?.position
+                                // A tap that opened or closed a ring does nothing to the drawing.
+                                taken = event.changes.any { it.isConsumed }
                                 if (mode == SketchMode.DRAW && !multi && moved && up != null && (up - last).getDistance() > 0.5f) pts += toPage(up)
                                 break
                             }
@@ -648,6 +665,7 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
                             if (!moved && (mode == SketchMode.SELECT || mode == SketchMode.EDIT) &&
                                 (ch.position - down.position).getDistance() <= slop) { ch.consume(); continue }
                             moved = true
+                            if (mode == SketchMode.DRAW || mode == SketchMode.ERASE) ui.busy = true
                             when (mode) {
                                 SketchMode.PAN -> pan += ch.position - ch.previousPosition
                                 SketchMode.DRAW -> {
@@ -675,7 +693,9 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
                             }
                             ch.consume()
                         }
-                        if (multi) { session.penUp(); eraserAt = null; return@awaitEachGesture }
+                        ui.busy = false
+                        if (taken) { stroke = emptyList(); erased = emptyMap(); dragged = null }
+                        if (multi || taken) { session.penUp(); eraserAt = null; return@awaitEachGesture }
                         when (mode) {
                             SketchMode.DRAW -> {
                                 finishStroke(session, ui, pts, moved, snapTol, hookReach = (HOOK_DP.dp.toPx() / scale).toDouble(), dp = (1.dp.toPx() / scale).toDouble())
@@ -820,11 +840,11 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
         }
 
         UnjoinButton(session, ui, scale, pan)
-        ScaleBar(scale, lengthUnit, Modifier.align(Alignment.BottomStart).padding(10.dp))
+        ScaleBar(scale, lengthUnit, Modifier.align(if (radial) Alignment.BottomCenter else Alignment.BottomStart).padding(10.dp))
         pending?.let { r -> RelayoutBanner(session, r, lengthUnit, loops, Modifier.align(Alignment.TopCenter).padding(10.dp)) }
         // After Keep as drawn nothing stays on screen; Reshape is in the tool panel.
         session.notice?.let { msg ->
-            Row(Modifier.align(Alignment.BottomStart).padding(10.dp).padding(end = 64.dp)
+            Row(Modifier.align(Alignment.BottomStart).padding(10.dp).padding(end = if (radial) 0.dp else 64.dp, bottom = if (radial) 60.dp else 0.dp)
                 .background(Field.warnBg, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(msg, Modifier.weight(1f, fill = false), color = Field.warnText, style = MaterialTheme.typography.bodySmall)
@@ -832,12 +852,16 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
                 BigButton("OK", { session.notice = null })
             }
         }
+        val centre = Offset(size.width / 2f, size.height / 2f)
+        // Paper: true size on this screen at the drawing scale, as the page would print.
+        val paper = (xdpi / (ratio * 0.0254)).toFloat()
+        SideEffect {
+            ui.view.zoomIn = { zoomBy(1.6f, centre) }; ui.view.zoomOut = { zoomBy(1 / 1.6f, centre) }
+            ui.view.fit = { fit() }; ui.view.paper = { zoomBy(paper / scale, centre) }
+        }
         // Hidden while the Survex banner is up, so they never cover its buttons; two fingers still zoom.
-        if (pending == null) Column(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-            val centre = Offset(size.width / 2f, size.height / 2f)
-            // Paper: true size on this screen at the drawing scale, as the page would print.
-            val paper = (xdpi / (ratio * 0.0254)).toFloat()
-            ZoomButtons({ zoomBy(1.6f, centre) }, { zoomBy(1 / 1.6f, centre) }, { fit() }, paper = { zoomBy(paper / scale, centre) })
+        if (pending == null && !radial) Column(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
+            ZoomButtons(ui.view.zoomIn, ui.view.zoomOut, ui.view.fit, ui.view.paper)
         }
     }
 }
@@ -1050,18 +1074,25 @@ private fun toolName(session: SketchSession, slot: Slot) = session.library.get(s
  */
 @Composable
 internal fun JoinToggle(session: SketchSession, ui: SketchUi) {
+    val join = joinOf(session, ui)
+    IconTool(join.icon, join.label, join.flip, enabled = join.can, solid = false, tint = if (join.on) Field.accent else Field.muted)
+}
+
+/** Line joining for the symbol being drawn: whether it can, whether it does, and changing that. */
+private class Joining(val can: Boolean, val on: Boolean, val label: String, val flip: () -> Unit) {
+    val icon get() = if (on) SketchIcons.joinOn else SketchIcons.joinOff
+}
+
+private fun joinOf(session: SketchSession, ui: SketchUi): Joining {
     val line = if (ui.slot.kind == SymbolKind.LINE) session.library.line(ui.slot.thName) else null
     val joinable = line != null && !line.closed && !line.straight
     val joins = joinable && ui.toolbar.joins(line!!)
     val name = line?.label ?: toolName(session, ui.slot)
-    IconTool(if (joins) SketchIcons.joinOn else SketchIcons.joinOff,
-        when {
-            !joinable -> "Line joining: only for lines"
-            joins -> "Line joining on for $name: tap to turn off"
-            else -> "Line joining off for $name: tap to turn on"
-        },
-        { if (line != null) saveToolbar(ui, ui.toolbar.withJoins(line, !joins), session.folder.parentFile) },
-        enabled = joinable, solid = false, tint = if (joins) Field.accent else Field.muted)
+    return Joining(joinable, joins, when {
+        !joinable -> "Line joining: only for lines"
+        joins -> "Line joining on for $name: tap to turn off"
+        else -> "Line joining off for $name: tap to turn on"
+    }) { if (line != null) saveToolbar(ui, ui.toolbar.withJoins(line, !joins), session.folder.parentFile) }
 }
 
 /**
@@ -1093,6 +1124,126 @@ private fun presetIcon(style: LineStyle) = when (style) {
 /** The icon for weight [i] of [count]: thin, standard or thick by its place among them. */
 private fun weightIcon(i: Int, count: Int) =
     SketchIcons.weights[if (count <= 1) 1 else (i * (SketchIcons.weights.size - 1) + (count - 1) / 2) / (count - 1)]
+
+private const val TOOLS_RING = "tools"
+private const val SYMBOLS_RING = "symbols"
+private const val MORE_RING = "more"
+
+/**
+ * The Radial sketch: the drawing fills the window. The round button at the left has the tools,
+ * the one at the right what is drawn with, each a ring away; a small line at the top says which
+ * survey this is and whether it is saved.
+ */
+@Composable
+private fun RadialSketch(model: AppModel, session: SketchSession, ui: SketchUi, wide: Boolean, chosen: SketchItem?, canvas: @Composable () -> Unit) {
+    val ring = ui.ring
+    val now = session.library.get(ui.slot.kind, ui.slot.thName)
+    val symbol: @Composable (Dp) -> Unit = { w -> if (now != null) SymbolIcon(now, session.renderer, Modifier.size(width = w, height = w * 0.59f)) else Text("?") }
+    // A panel over the drawing has the corners to itself, and so has the Survex banner where there is little height.
+    val pucks = if (ui.panel != null) emptyList() else listOf(
+        Puck(TOOLS_RING, left = true, "Tools: ${ui.mode.label}", on = ui.mode != SketchMode.DRAW) {
+            androidx.compose.material3.Icon(ui.mode.icon(), contentDescription = null, modifier = Modifier.size(24.dp)) },
+        Puck(SYMBOLS_RING, left = false, "Symbols: ${toolName(session, ui.slot)}") { symbol(34.dp) },
+    )
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
+                RingLayer(ring, pucks, here = TOOLS_RING, faded = { ui.busy }, rings = { which ->
+                    when (which) {
+                        SYMBOLS_RING -> symbolsRing(session, ui)
+                        MORE_RING -> moreRing(model, session, ui)
+                        else -> toolsRing(session, ui, symbol)
+                    }
+                }) {
+                    canvas()
+                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            BackButton({ model.closeSketch() }, "Back to shots")
+                            Spacer(Modifier.size(8.dp))
+                            Column(Modifier.background(Field.background.copy(alpha = 0.78f), RoundedCornerShape(Field.corner)).padding(horizontal = 6.dp)) {
+                                Text("${model.survey?.info?.name ?: ""} · ${viewMenuLabel(session.view)}", style = MaterialTheme.typography.labelLarge, color = Field.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(statusOf(session), style = MaterialTheme.typography.bodySmall, color = if (session.unsaved > 0) Field.danger else Field.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (session.unsaved > 0) { Spacer(Modifier.size(8.dp)); IconTool(SketchIcons.warning, "Not saved: save again", { session.retry() }, tint = Field.danger) }
+                        }
+                        if (ui.scrapsOpen) Column(Modifier.widthIn(max = 560.dp).floating().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { ScrapStrip(session, ui) }
+                    }
+                    ui.panel?.let { Box(Modifier.fillMaxSize()) { BarPanelOverCanvas(session, ui, it) } }
+                }
+            }
+            if (wide && chosen != null) Column(
+                Modifier.width(280.dp).fillMaxHeight().background(Field.panel).verticalScroll(rememberScrollState()).padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) { ItemPanel(session, ui, chosen) }
+        }
+        if (!wide && chosen != null) Column(
+            Modifier.fillMaxWidth().heightIn(max = 260.dp).background(Field.panel).verticalScroll(rememberScrollState()).padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) { ItemPanel(session, ui, chosen) }
+    }
+}
+
+/**
+ * The tools. The eraser is straight up and drawing beside it, undo to the left and redo to the
+ * right as their arrows point; what is used least is up and left, the hardest way for a finger.
+ */
+private fun toolsRing(session: SketchSession, ui: SketchUi, symbol: @Composable (Dp) -> Unit): List<RingButton> {
+    fun mode(at: Spot, m: SketchMode) = RingButton(at, m.label, m.icon(), m.label, on = ui.mode == m) { use(ui, m) }
+    val join = joinOf(session, ui)
+    return listOf(
+        RingButton(Spot.MIDDLE, "Symbols, now ${toolName(session, ui.slot)}", leads = SYMBOLS_RING, picture = { symbol(44.dp) }),
+        mode(Spot.N, SketchMode.ERASE), mode(Spot.NE, SketchMode.DRAW),
+        RingButton(Spot.E, "Redo", SketchIcons.redo, "Redo", enabled = session.canRedo, stays = true) { ui.selected = null; session.redo() },
+        mode(Spot.SE, SketchMode.EDIT), mode(Spot.S, SketchMode.PAN), mode(Spot.SW, SketchMode.SELECT),
+        RingButton(Spot.W, "Undo", SketchIcons.undo, "Undo", enabled = session.canUndo, stays = true) { ui.selected = null; session.undo() },
+        RingButton(Spot.NW, "Views, scraps and settings", ShotListIcons.menu, "More", leads = MORE_RING),
+        RingButton(Spot(15, out = true), join.label, join.icon, enabled = join.can, tint = if (join.on) Field.accent else Field.muted, stays = true, pick = join.flip),
+        RingButton(Spot(1, out = true), "Zoom out", glyph = "−", stays = true) { ui.view.zoomOut() },
+        RingButton(Spot(3, out = true), "Zoom in", glyph = "+", stays = true) { ui.view.zoomIn() },
+        RingButton(Spot(5, out = true), "Fit the drawing", SketchIcons.fit, stays = true) { ui.view.fit() },
+    )
+}
+
+/** The symbols of one toolbar row in clock order, the row itself in the middle, and how new lines look round the outside. */
+private fun symbolsRing(session: SketchSession, ui: SketchUi): List<RingButton> {
+    val slots = if (ui.row < 0) ui.toolbar.quick else ui.toolbar.rows.getOrElse(ui.row) { emptyList() }
+    // Eight at a time: a longer row takes a second turn of the ring rather than smaller buttons.
+    val pages = maxOf(1, (slots.size + 7) / 8)
+    val page = ui.ringPage.coerceAtMost(pages - 1)
+    val rowName = (if (ui.row < 0) "Quick" else "Row ${'A' + ui.row}") + if (page > 0) ", ${page + 1}" else ""
+    val curves = ui.toolbar.presets.getOrNull(ui.preset)?.style == LineStyle.SMOOTH
+    val presets = ui.toolbar.presets; val weights = ui.toolbar.weights
+    return buildList {
+        add(RingButton(Spot.MIDDLE, "Symbols: $rowName. Tap for the next row", glyph = (if (ui.row < 0) "Q" else "${'A' + ui.row}") + if (page > 0) "${page + 1}" else "", stays = true) {
+            if (page + 1 < pages) ui.ringPage = page + 1
+            else { ui.ringPage = 0; ui.row = if (ui.row < 0) 0 else if (ui.row + 1 < ui.toolbar.rows.size) ui.row + 1 else -1 }
+        })
+        slots.drop(page * 8).take(8).forEachIndexed { i, s ->
+            val sym = session.library.get(s.kind, s.thName)
+            add(RingButton(Spot.AROUND[i], sym?.label ?: s.thName, on = ui.slot == s, fills = false, glyph = if (sym == null) "?" else null,
+                picture = if (sym == null) null else { { SymbolIcon(sym, session.renderer, Modifier.size(width = 44.dp, height = 26.dp)) } }) { drawWith(ui, s) })
+        }
+        if (weights.isNotEmpty()) add(RingButton(Spot(11, out = true), "Weight: ${weights.getOrNull(ui.weight)?.name}. Tap for the next", weightIcon(ui.weight, weights.size), stays = true) { ui.weight = (ui.weight + 1) % weights.size })
+        if (presets.isNotEmpty()) add(RingButton(Spot(13, out = true), "Preset: ${presets.getOrNull(ui.preset)?.name}. Tap for the next", presets.getOrNull(ui.preset)?.let { presetIcon(it.style) }, stays = true) { ui.preset = (ui.preset + 1) % presets.size })
+        add(RingButton(Spot(15, out = true), if (curves) "Smooth curves on: tap to keep lines as drawn" else "Smooth curves off: tap to smooth new lines",
+            if (curves) SketchIcons.curvesOn else SketchIcons.curvesOff, tint = if (curves) Field.accent else Field.muted, stays = true) { curvesPreset(presets, !curves)?.let { ui.preset = it } })
+        add(RingButton(Spot(1, out = true), "All symbols and changing the rows", SketchIcons.more) { ui.panel = BarPanel.SYMBOLS })
+    }
+}
+
+/** What is used now and then: the three views, scraps, settings, and the way to the shot list. */
+private fun moreRing(model: AppModel, session: SketchSession, ui: SketchUi): List<RingButton> = buildList {
+    fun view(at: Spot, v: SketchView, name: String) = add(RingButton(at, viewMenuLabel(v), viewIcon(v), name, on = model.sketchView == v) {
+        if (model.sketchView != v) { ui.selected = null; model.sketchView = v }
+    })
+    add(RingButton(Spot.MIDDLE, "Back to the tools", glyph = "‹", leads = TOOLS_RING))
+    view(Spot.N, SketchView.PLAN, "Plan"); view(Spot.NE, SketchView.PROFILE, "Extended"); view(Spot.E, SketchView.PROJECTED, "Projected")
+    if (session.view == SketchView.PROJECTED) add(RingButton(Spot.SE, session.facing?.let { "Facing ${cavesurvey.core.plot.bearingLabel(it)}" } ?: "Facing", SketchIcons.facing, "Facing") { ui.facingOpen = true })
+    add(RingButton(Spot.S, "Drawing settings", SketchIcons.settings, "Settings", tint = if (session.warnings.isNotEmpty()) Field.danger else null) { ui.panel = BarPanel.SETTINGS })
+    add(RingButton(Spot.SW, "Scraps: ${session.nameOf(session.scrap)}", SketchIcons.scraps, "Scraps", on = ui.scrapsOpen) { ui.scrapsOpen = !ui.scrapsOpen })
+    add(RingButton(Spot.W, "Shot list", ShotListIcons.shots, "Shots") { model.closeSketch() })
+    add(RingButton(Spot.NW, "Paper size", SketchIcons.paper, "Paper") { ui.view.paper() })
+}
 
 /** The preset: a button showing the one in use, with the others on a menu under it. */
 @Composable
@@ -1143,16 +1294,19 @@ internal fun curvesPreset(presets: List<cavesurvey.core.sketch.Preset>, on: Bool
         ?: if (!on) presets.indexOfFirst { it.style != LineStyle.SMOOTH }.takeIf { it >= 0 } else null
 }
 
+/** Changes what a finger does on the drawing. */
+private fun use(ui: SketchUi, m: SketchMode) {
+    ui.mode = m
+    if (m != SketchMode.SELECT && m != SketchMode.EDIT) ui.selected = null
+    if (ui.panel == BarPanel.SETTINGS) ui.panel = null
+}
+
 /** The five ways a finger works on the drawing: draw, erase, edit, select and move. */
 @Composable
 private fun ModeTools(session: SketchSession, ui: SketchUi) {
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
         for (m in SketchMode.entries) {
-            IconTool(m.icon(), m.label, {
-                ui.mode = m
-                if (m != SketchMode.SELECT && m != SketchMode.EDIT) ui.selected = null
-                if (ui.panel == BarPanel.SETTINGS) ui.panel = null
-            }, on = ui.mode == m)
+            IconTool(m.icon(), m.label, { use(ui, m) }, on = ui.mode == m)
         }
     }
 }
@@ -1182,6 +1336,9 @@ private fun SymbolBar(session: SketchSession, ui: SketchUi) {
     }
 }
 
+/** Draws with [s] from now on. */
+private fun drawWith(ui: SketchUi, s: Slot) { ui.slot = s; ui.mode = SketchMode.DRAW; ui.selected = null; ui.panel = null }
+
 /** The row button, the row's symbols, and the button for all of them. */
 @Composable
 private fun RowScope.SymbolPicks(session: SketchSession, ui: SketchUi) {
@@ -1200,9 +1357,7 @@ private fun RowScope.SymbolPicks(session: SketchSession, ui: SketchUi) {
         verticalAlignment = Alignment.CenterVertically) {
         for (s in slots) {
             val sym = session.library.get(s.kind, s.thName)
-            IconTool(null, sym?.label ?: s.thName, {
-                ui.slot = s; ui.mode = SketchMode.DRAW; ui.selected = null; ui.panel = null
-            }, on = ui.slot == s, solid = false, width = maxOf(52.dp, Field.button + 4.dp), glyph = if (sym == null) "?" else null,
+            IconTool(null, sym?.label ?: s.thName, { drawWith(ui, s) }, on = ui.slot == s, solid = false, width = maxOf(52.dp, Field.button + 4.dp), glyph = if (sym == null) "?" else null,
                 content = if (sym != null) { { SymbolIcon(sym, session.renderer, Modifier.size(width = 44.dp, height = 26.dp)) } } else null)
         }
     }
@@ -1246,7 +1401,7 @@ private fun SymbolsPanel(session: SketchSession, ui: SketchUi) {
             val sym = session.library.get(s.kind, s.thName)
             SlotButton(sym, s, on = !ui.editingSlots && ui.slot == s, renderer = session.renderer) {
                 if (ui.editingSlots) ui.picker = PickerFor.SlotAt(ui.row, i)
-                else { ui.slot = s; ui.mode = SketchMode.DRAW; ui.selected = null; ui.panel = null }
+                else drawWith(ui, s)
             }
         }
         if (ui.editingSlots) SlotButton(null, null, on = false, renderer = session.renderer) { ui.picker = PickerFor.SlotAt(ui.row, slots.size) }
@@ -1287,7 +1442,8 @@ private fun SettingsPanel(session: SketchSession, ui: SketchUi) {
         SketchMode.SELECT -> "Tap an item to change it. Drag one of its points, or the item, to move it."
         SketchMode.PAN -> "Drag to move the view. Two fingers zoom."
     }
-    Text(tip + " Hold any icon to see its name.", color = Field.muted, style = MaterialTheme.typography.bodySmall)
+    Text(tip + if (Field.look.layout == Setout.RADIAL) " Flick from a round button to pick without opening its ring. Two fingers tapped, a right click or a tap with the pen's side button held opens the tools where you are."
+        else " Hold any icon to see its name.", color = Field.muted, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable

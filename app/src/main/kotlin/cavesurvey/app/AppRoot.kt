@@ -74,7 +74,7 @@ private fun OneScreen(model: AppModel, s: Screen) {
     when (s) {
         Screen.Plot -> {
             BackHandler { model.closePlot() }
-            PlotScreen(model, method = survexLayout(model))
+            PlotScreen(model, method = survexLayout(model), frame = if (layout == Setout.RADIAL) PlotFrame.RING else PlotFrame.SCREEN)
         }
         Screen.Sketch -> {
             BackHandler { model.closeSketch() }
@@ -89,6 +89,7 @@ private fun OneScreen(model: AppModel, s: Screen) {
             when (layout) {
                 Setout.BIG -> BigShotScreen(model)
                 Setout.MAP -> MapScreen(model)
+                Setout.RADIAL -> RadialShotScreen(model)
                 else -> ShotListScreen(model)
             }
         }

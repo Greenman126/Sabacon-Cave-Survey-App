@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** How a look sets out the screens. */
-enum class Setout { CLASSIC, BIG, SIDE, MAP }
+enum class Setout { CLASSIC, BIG, SIDE, MAP, RADIAL }
 
 /**
  * One whole look of the app: its colours, its sizes and how it sets out the screens. Every
@@ -132,7 +132,20 @@ object Looks {
         numbers = 16.sp, textScale = 1.04f, oneHue = true, ink = ::redOnly,
     )
 
-    val all: List<Look> = listOf(CLASSIC, BIG, SIDE, NIGHT)
+    /**
+     * Radial: no toolbars. The list or the drawing has the whole window, with one or two small
+     * round buttons in the bottom corners; a ring of eight opens from them, and picking is one
+     * short move. The colours and the shot list are the classic look's.
+     */
+    val RADIAL = Look(
+        "radial", "Radial", "No toolbars: small round buttons that open a ring", Setout.RADIAL,
+        background = CLASSIC.background, surface = CLASSIC.surface, panel = CLASSIC.panel, raised = CLASSIC.raised, line = CLASSIC.line,
+        text = CLASSIC.text, muted = CLASSIC.muted, accent = CLASSIC.accent, onAccent = CLASSIC.onAccent,
+        good = CLASSIC.good, info = CLASSIC.info, warnBg = CLASSIC.warnBg, warnText = CLASSIC.warnText, danger = CLASSIC.danger,
+        backsight = CLASSIC.backsight, backsightGood = CLASSIC.backsightGood, backsightNote = CLASSIC.backsightNote,
+    )
+
+    val all: List<Look> = listOf(CLASSIC, BIG, SIDE, NIGHT, RADIAL)
 
     fun of(id: String?): Look = all.firstOrNull { it.id == id } ?: CLASSIC
 }

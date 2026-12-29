@@ -40,7 +40,7 @@ class LookFitTest {
             for ((name, w, h) in windows) for ((screen, form) in cases) {
                 checks.show(LookCase(look, name, w, h, screen, fontScale, form))
                 shadowOf(Looper.getMainLooper()).idle(); compose.waitForIdle()
-                checks.problems().mapTo(wrong) { "${look.id}, $name, $screen: $it" }
+                (checks.problems() + if (look.layout == Setout.RADIAL && form == null) checks.ringProblems() else emptyList()).mapTo(wrong) { "${look.id}, $name, $screen: $it" }
             }
         } finally { compose.runOnUiThread { Field.look = Looks.CLASSIC } }
         assertEquals("", wrong.joinToString("\n"))
@@ -50,21 +50,25 @@ class LookFitTest {
     @Test fun bigFits() = check(Looks.BIG, LookSurveys::everyday, WINDOWS)
     @Test fun sideFits() = check(Looks.SIDE, LookSurveys::everyday, WINDOWS)
     @Test fun nightFits() = check(Looks.NIGHT, LookSurveys::everyday, WINDOWS)
+    @Test fun radialFits() = check(Looks.RADIAL, LookSurveys::everyday, WINDOWS)
 
     @Test fun longNamesFitInClassic() = check(Looks.CLASSIC, LookSurveys::strained, WINDOWS.take(4))
     @Test fun longNamesFitInBig() = check(Looks.BIG, LookSurveys::strained, WINDOWS.take(4))
     @Test fun longNamesFitInSide() = check(Looks.SIDE, LookSurveys::strained, WINDOWS.take(5))
     @Test fun longNamesFitInNight() = check(Looks.NIGHT, LookSurveys::strained, WINDOWS.take(4))
+    @Test fun longNamesFitInRadial() = check(Looks.RADIAL, LookSurveys::strained, WINDOWS.take(4))
 
     @Test fun largeTextFitsInClassic() = check(Looks.CLASSIC, LookSurveys::everyday, WINDOWS.take(4), 1.6f)
     @Test fun largeTextFitsInBig() = check(Looks.BIG, LookSurveys::everyday, WINDOWS.take(4), 1.6f)
     @Test fun largeTextFitsInSide() = check(Looks.SIDE, LookSurveys::everyday, WINDOWS.take(5), 1.6f)
     @Test fun largeTextFitsInNight() = check(Looks.NIGHT, LookSurveys::everyday, WINDOWS.take(4), 1.6f)
+    @Test fun largeTextFitsInRadial() = check(Looks.RADIAL, LookSurveys::everyday, WINDOWS.take(4), 1.6f)
 
     @Test fun formsFitInClassic() = check(Looks.CLASSIC, LookSurveys::everyday, FORM_WINDOWS, forms = true)
     @Test fun formsFitInBig() = check(Looks.BIG, LookSurveys::everyday, FORM_WINDOWS, forms = true)
     @Test fun formsFitInSide() = check(Looks.SIDE, LookSurveys::everyday, FORM_WINDOWS, forms = true)
     @Test fun formsFitInNight() = check(Looks.NIGHT, LookSurveys::everyday, FORM_WINDOWS, forms = true)
+    @Test fun formsFitInRadial() = check(Looks.RADIAL, LookSurveys::everyday, FORM_WINDOWS, forms = true)
 
     private companion object {
         val FORM_WINDOWS = listOf(WINDOWS[0], WINDOWS[2], WINDOWS[4], Triple("phone with its keyboard up", 360, 330))

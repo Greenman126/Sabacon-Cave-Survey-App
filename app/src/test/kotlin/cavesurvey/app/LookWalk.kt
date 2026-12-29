@@ -37,12 +37,14 @@ class LookWalk(
         checks.show(LookCase(look, "walk", w, h, "shots"))
         val survey = model.survey
         val ways = when (look.layout) {
-            Setout.CLASSIC -> listOf("Lineplot" to Screen.Plot, "Sketch" to Screen.Sketch, "Statistics" to Screen.SurveyStats)
+            Setout.CLASSIC, Setout.RADIAL -> listOf("Lineplot" to Screen.Plot, "Sketch" to Screen.Sketch, "Statistics" to Screen.SurveyStats)
             // The map is the shot screen itself, so it has no button of its own.
             Setout.MAP -> listOf("Sketch" to Screen.Sketch)
             else -> listOf("Plot" to Screen.Plot, "Sketch" to Screen.Sketch)
         }
         for ((name, screen) in ways) {
+            // The Radial look's buttons are on a ring.
+            if (look.layout == Setout.RADIAL) tap("Shot menu")
             tap(name); assertEquals("${look.id}: $name", screen, model.screen)
             if (look.layout == Setout.SIDE && !(w < 600 && screen == Screen.Sketch)) tap("Shots").also { compose.runOnIdle { model.goToShots() } }
             else tap(if (screen == Screen.SurveyStats) "Back" else "Back to shots")
@@ -57,6 +59,7 @@ class LookWalk(
     fun aShotCanBeTypedIn(look: Look, w: Int, h: Int) {
         checks.show(LookCase(look, "walk", w, h, "shots"))
         val before = model.survey!!.shots.size
+        if (look.layout == Setout.RADIAL) tap("Shot menu")
         tap(if (look.layout == Setout.BIG || look.layout == Setout.MAP) "Add" else "Add a shot")
         assertTrue("the form opened", shown("Type a shot in"))
         fun field(name: String) = compose.onNode(hasSetTextAction() and hasText(name, substring = true))

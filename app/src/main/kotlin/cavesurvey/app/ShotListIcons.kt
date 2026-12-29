@@ -60,6 +60,9 @@ object ShotListIcons {
     /** What is used now and then: three dots. */
     val menu = icon("menu", {}, { dot(5f, 12f, 2f); dot(12f, 12f, 2f); dot(19f, 12f, 2f) })
 
+    /** A round button that opens a ring: the ring's eight buttons, small. */
+    val ring = icon("ring", {}, { for (i in 0 until 8) { val a = Math.PI * i / 4; dot(12f + 8f * sin(a).toFloat(), 12f - 8f * cos(a).toFloat(), 1.9f) } })
+
     /** Type in a shot: a plus. */
     val addShot = icon("addShot", { moveTo(12f, 4f); lineTo(12f, 20f); moveTo(4f, 12f); lineTo(20f, 12f) })
 

@@ -29,7 +29,7 @@ class LookPictureTest {
         model.showSurvey(LookSurveys.everyday(File(Files.createTempDirectory("look").toFile(), "Look")))
         val deadline = System.currentTimeMillis() + 20_000
         while ((model.survexBusy || model.survex == null) && System.currentTimeMillis() < deadline) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(20) }
-        for (look in listOf(Looks.BIG, Looks.SIDE, Looks.NIGHT)) for (screen in listOf("shots", "plot", "sketch")) {
+        for (look in listOf(Looks.BIG, Looks.SIDE, Looks.NIGHT, Looks.RADIAL)) for (screen in listOf("shots", "plot", "sketch")) {
             Field.look = look
             when (screen) { "shots" -> model.goToShots(); "plot" -> model.openPlot(); else -> model.openSketch() }
             captureRoboImage("build/screenshots/look-${look.id}-$window-$screen.png") {

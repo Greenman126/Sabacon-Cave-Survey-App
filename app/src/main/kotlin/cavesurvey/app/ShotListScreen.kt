@@ -368,6 +368,7 @@ fun ShotTable(model: AppModel, view: ShotView, dialogs: ShotDialogs, modifier: M
     val unit = view.unit
     val extends = view.extends
     val noShots = view.shots.isEmpty()
+    val ringed = Field.look.layout == Setout.RADIAL
     val showSplays = model.showSplays
     val onExtend: (Shot, Extend?) -> Unit = { shot, e -> model.setExtend(shot, e) }
     val onRenameLeg: (ShotRow.Leg) -> Unit = { dialogs.renaming = it }
@@ -405,10 +406,11 @@ fun ShotTable(model: AppModel, view: ShotView, dialogs: ShotDialogs, modifier: M
                 style = MaterialTheme.typography.labelMedium, color = Field.muted)
         }
         if (noShots) {
-            Text("No shots yet. Tap the instrument button at the top right to connect, or tap the + button to type one in.", Modifier.padding(16.dp),
+            Text("No shots yet. Tap the instrument button at the top right to connect, or " +
+                (if (ringed) "tap the round button and then Add to type one in." else "tap the + button to type one in."), Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyLarge, color = Field.muted)
         } else if (rows.isEmpty() && facts !== ShotListFacts.NONE) {
-            Text("Only splays so far, and they are hidden. Tap the splay button at the top to show them.", Modifier.padding(16.dp),
+            Text("Only splays so far, and they are hidden. " + (if (ringed) "Tap the round button and then Splays to show them." else "Tap the splay button at the top to show them."), Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyLarge, color = Field.muted)
         }
         // Go to the newest shot when one arrives; an edit or a delete leaves the list where it is. In here

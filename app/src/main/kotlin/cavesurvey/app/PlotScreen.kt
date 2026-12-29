@@ -6,6 +6,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.unit.LayoutDirection
@@ -168,6 +171,15 @@ private class PlotData(val layout: Layout, val profile: Profile) {
     val bestFacing: Double = ProjectedProfile.bestFacing(layout)
 }
 
+/** The zoom of a drawing, for buttons that aren't on the drawing itself. */
+class ViewControls {
+    var zoomIn: () -> Unit = {}
+    var zoomOut: () -> Unit = {}
+    var fit: () -> Unit = {}
+    /** Zooms to true paper size, where the drawing has one. */
+    var paper: () -> Unit = {}
+}
+
 /** How a plot sits on the screen. */
 enum class PlotFrame {
     /** A screen of its own, with a back button and the survey's name. */
@@ -176,6 +188,8 @@ enum class PlotFrame {
     PANE,
     /** Behind everything: the drawing fills the window and its controls are one small menu. */
     MAP,
+    /** A screen of its own with no bars: the drawing fills it, and its controls are on a ring. */
+    RING,
     /** A small plot to glance at: the drawing alone, always fitted. */
     GLANCE,
 }
@@ -214,6 +228,8 @@ fun PlotScreen(
         }
     }
     var view by remember { mutableStateOf(initialView) }
+    val ring = remember { RingState() }
+    val controls = remember { ViewControls() }
     var showSplays by remember { mutableStateOf(true) }
     var showLabels by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf(initialStation) }
@@ -309,14 +325,14 @@ fun PlotScreen(
                 if (view == PlotView.TURN && plot != null) turnControls(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp))
                 HorizontalDivider(color = Field.line)
             }
-            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            val body: @Composable BoxScope.() -> Unit = {
                 val failure = data?.exceptionOrNull()
                 when {
                     data == null -> Message("Drawing the survey…")
                     failure != null -> Message("The plot could not be drawn (${failure.message}). Your shots are not affected.")
                     drawing == null || drawing.names.isEmpty() ->
                         Message("No shots to draw yet. Add a leg on the shot list and it shows here.")
-                    else -> PlotCanvas(drawing, view, showSplays, showLabels, selected, { selected = it }, unit, clear, frame, keys,
+                    else -> PlotCanvas(drawing, view, showSplays, showLabels, selected, { selected = it }, unit, clear, frame, keys, controls,
                         onTurn = { dx, dy ->
                             spin = false
                             turnFacing = normalizeBearing((turnFacing ?: shownFacing) + dx)
@@ -338,6 +354,38 @@ fun PlotScreen(
                     if (view == PlotView.PROJECTED && plot != null) FacingPicker(shownFacing, plot.bestFacing, { facing = it }, { picking = true; pickTouch++ }, float)
                     if (view == PlotView.TURN && plot != null) turnControls(float)
                 }
+                if (frame == PlotFrame.RING) Column(Modifier.align(Alignment.TopStart).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Clear of the north arrow in the other corner.
+                    Row(Modifier.padding(end = 72.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BackButton({ model.closePlot() }, "Back to shots")
+                        Spacer(Modifier.size(8.dp))
+                        Column(Modifier.background(Field.background.copy(alpha = 0.78f), RoundedCornerShape(Field.corner)).padding(horizontal = 6.dp)) {
+                            Text("${survey.info.name} · ${view.label}", style = MaterialTheme.typography.labelLarge, color = Field.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(summary(plot?.layout, unit), style = MaterialTheme.typography.bodySmall, color = Field.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (view == PlotView.PROJECTED && plot != null) FacingPicker(shownFacing, plot.bestFacing, { facing = it }, { picking = true; pickTouch++ },
+                        Modifier.widthIn(max = 460.dp).floating().padding(6.dp))
+                    if (view == PlotView.TURN && plot != null) turnControls(Modifier.widthIn(max = 460.dp).floating().padding(6.dp))
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                if (frame == PlotFrame.RING) RingLayer(ring, listOf(ringPuck("plot", "Plot menu")), here = "plot", rings = {
+                    listOf(
+                        closeRing(ring),
+                        RingButton(Spot.N, "Plan", SketchIcons.plan, "Plan", on = view == PlotView.PLAN) { view = PlotView.PLAN; selected = null },
+                        RingButton(Spot.NE, "Extended profile", SketchIcons.profile, "Profile", on = view == PlotView.PROFILE) { view = PlotView.PROFILE; selected = null },
+                        RingButton(Spot.E, "Projected profile", SketchIcons.projected, "Projected", on = view == PlotView.PROJECTED) { view = PlotView.PROJECTED; selected = null },
+                        RingButton(Spot.SE, "3D view", SketchIcons.facing, "3D", on = view == PlotView.TURN) { view = PlotView.TURN; selected = null },
+                        RingButton(Spot.S, "Fit the drawing", SketchIcons.fit, "Fit") { controls.fit() },
+                        RingButton(Spot.SW, if (showLabels) "Station names shown: tap to hide" else "Station names hidden: tap to show", glyph = "1a", name = "Names", tint = if (showLabels) Field.accent else null) { showLabels = !showLabels },
+                        if (showSplays) RingButton(Spot.W, "Splays shown: tap to hide", ShotListIcons.splays, "Splays", tint = Field.accent) { showSplays = false }
+                            else RingButton(Spot.W, "Splays hidden: tap to show", ShotListIcons.splaysHidden, "Splays") { showSplays = true },
+                        RingButton(Spot.NW, "Sketch", ShotListIcons.sketch, "Sketch") { model.openSketch() },
+                        RingButton(Spot(13, out = true), "Zoom out", glyph = "−", stays = true) { controls.zoomOut() },
+                        RingButton(Spot(15, out = true), "Zoom in", glyph = "+", stays = true) { controls.zoomIn() },
+                    )
+                }) { Box(Modifier.fillMaxSize(), content = body) } else body()
             }
         }
     }
@@ -410,6 +458,7 @@ private fun PlotCanvas(
     clear: PaddingValues,
     frame: PlotFrame,
     keys: Boolean,
+    controls: ViewControls,
     /** Called as one finger drags the 3D view: degrees to turn the bearing and the tilt by. */
     onTurn: (Double, Double) -> Unit,
     info: @Composable () -> Unit,
@@ -601,7 +650,7 @@ private fun PlotCanvas(
             }
 
             // Under the menu on a map, clear of whatever floats at the edges.
-            translate(clearLeft, if (frame == PlotFrame.MAP) size.height - clearBottom - infoHeight - 56f * px else clearTop) {
+            translate(clearLeft, if (frame == PlotFrame.MAP || frame == PlotFrame.RING) size.height - clearBottom - infoHeight - 56f * px else clearTop) {
                 scaleBar(scale, px, unit, measurer.measure(barLabel(scale, px, unit), smallStyle))
             }
             translate(-clearRight, clearTop) {
@@ -611,16 +660,18 @@ private fun PlotCanvas(
         }
 
         // Room at the right for the zoom buttons; on a wide screen the notes keep a readable line length.
-        Box(Modifier.align(Alignment.BottomStart).padding(clear).padding(10.dp).padding(end = Field.touch + 8.dp).widthIn(max = 560.dp).onSizeChanged {
+        Box(Modifier.align(Alignment.BottomStart).padding(clear).padding(10.dp).padding(end = if (frame == PlotFrame.RING) 64.dp else Field.touch + 8.dp).widthIn(max = 560.dp).onSizeChanged {
             if (it.height != infoHeight) { infoHeight = it.height; autoFit() }
         }) { info() }
 
-        if (frame != PlotFrame.GLANCE) Column(
+        val centre = Offset(canvasSize.width / 2f, canvasSize.height / 2f)
+        val zoomIn = { userMoved = true; zoomBy(1.6f, centre) }
+        val zoomOut = { userMoved = true; zoomBy(1 / 1.6f, centre) }
+        val whole = { userMoved = false; fit() }
+        SideEffect { controls.zoomIn = zoomIn; controls.zoomOut = zoomOut; controls.fit = whole }
+        if (frame != PlotFrame.GLANCE && frame != PlotFrame.RING) Column(
             Modifier.align(Alignment.BottomEnd).padding(clear).padding(8.dp),
-        ) {
-            val centre = Offset(canvasSize.width / 2f, canvasSize.height / 2f)
-            ZoomButtons({ userMoved = true; zoomBy(1.6f, centre) }, { userMoved = true; zoomBy(1 / 1.6f, centre) }, { userMoved = false; fit() })
-        }
+        ) { ZoomButtons(zoomIn, zoomOut, whole) }
     }
 }
 

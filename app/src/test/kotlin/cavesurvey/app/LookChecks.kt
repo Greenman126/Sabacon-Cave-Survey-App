@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -92,11 +93,37 @@ class LookChecks(
         compose.waitForIdle()
     }
 
-    /** What is wrong on the screen now showing, in words; empty when all is well. */
+    /** Does what a tap on the button whose description begins with [name] does. */
+    fun press(name: String) {
+        compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().first { it.name().startsWith(name) }.config[SemanticsActions.OnClick].action!!.let { a -> compose.runOnUiThread { a() } }
+        compose.waitForIdle()
+    }
+
+    /** The rings of the Radial look on the screen now showing, each opened in turn, and what is wrong on them. */
+    fun ringProblems(): List<String> {
+        val c = case!!
+        val ways = when (c.screen) {
+            "shots" -> listOf(listOf("Shot menu"))
+            "plot" -> listOf(listOf("Plot menu"))
+            "sketch" -> listOf(listOf("Tools: "), listOf("Tools: ", "Views, scraps"), listOf("Symbols: "), listOf("Symbols: ", "Symbols: Row A"))
+            else -> return emptyList()
+        }
+        return ways.flatMap { way ->
+            show(c.copy(window = c.window + way)) // the screen afresh, with no ring open
+            way.forEach(::press)
+            // Eight buttons and a middle, or nearly: a ring that never opened would have nothing wrong with it.
+            val shown = compose.onNodeWithTag(RING_TAG).fetchSemanticsNode().let { r -> compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().count { r.isAbove(it) } }
+            problems().map { "ring ${way.last()}: $it" } + if (shown < 8) listOf("ring ${way.last()} shows only $shown buttons") else emptyList()
+        }.also { show(c) }
+    }
+
+    /** What is wrong on the screen now showing, in words; empty when all is well. An open ring is on top, so it is looked at alone. */
     fun problems(): List<String> {
         val c = case!!
         val out = ArrayList<String>()
-        val nodes = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+        val ring = compose.onAllNodes(hasTestTag(RING_TAG)).fetchSemanticsNodes().firstOrNull()
+        fun counts(n: SemanticsNode) = ring == null || ring.isAbove(n)
+        val nodes = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().filter(::counts)
         // A window larger than the test's screen hangs over its edges, so its own place is asked for.
         val window = compose.onNodeWithTag(WINDOW).fetchSemanticsNode().whole()
         val fixed = nodes.filter { n -> generateSequence(n.parent) { it.parent }.none { it.config.contains(SemanticsProperties.VerticalScrollAxisRange) || it.config.contains(SemanticsProperties.HorizontalScrollAxisRange) } }
@@ -114,7 +141,7 @@ class LookChecks(
                 out += "\"${text.layoutInput.text}\" is cut off on ${n.name()}"
         }
         // Any words at all: none run past their space, and no word is broken in two to fit.
-        for (n in compose.onAllNodes(hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()) for (text in n.texts()) {
+        for (n in compose.onAllNodes(hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes().filter(::counts)) for (text in n.texts()) {
             val words = text.layoutInput.text.text
             if (text.isCut()) out += "\"$words\" is cut off"
             for (line in 0 until text.lineCount - 1) {
