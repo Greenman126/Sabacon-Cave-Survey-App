@@ -65,7 +65,11 @@ fun facingLabel(b: Double) = "Facing ${bearingLabel(b)} (${compassPoint(b)})"
  * every touch, so the plot can swivel while the bearing is being picked.
  */
 @Composable
-fun FacingPicker(facing: Double, best: Double, onFacing: (Double) -> Unit, onTouch: () -> Unit, modifier: Modifier = Modifier) {
+fun FacingPicker(
+    facing: Double, best: Double, onFacing: (Double) -> Unit, onTouch: () -> Unit, modifier: Modifier = Modifier,
+    /** Whether the steps are buttons beside the dial; in Radial they are on the ring. */
+    steps: Boolean = true,
+) {
     fun set(b: Double) { onTouch(); onFacing(normalizeBearing(b.roundToInt().toDouble())) }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         FacingDial(facing, { set(it) }, Modifier.size(84.dp))
@@ -73,7 +77,7 @@ fun FacingPicker(facing: Double, best: Double, onFacing: (Double) -> Unit, onTou
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("${facingLabel(facing)} · ${bearingLabel(facing + 90)} is to the right",
                 style = MaterialTheme.typography.bodyMedium, color = Field.text, maxLines = 2)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (steps) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ToolButton("−15°", { set(facing - 15) })
                 ToolButton("−5°", { set(facing - 5) })
                 ToolButton("+5°", { set(facing + 5) })

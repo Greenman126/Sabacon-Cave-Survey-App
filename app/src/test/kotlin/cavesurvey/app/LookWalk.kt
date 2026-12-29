@@ -1,5 +1,6 @@
 package cavesurvey.app
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -74,6 +75,30 @@ class LookWalk(
         waitFor("the form closed") { !shown("Type a shot in") }
         // The newest shot is on the screen in every look: in the list, or read back in large numbers.
         waitFor("${look.id} doesn't show the new shot") { shown("271.0") }
+    }
+
+    /** The Radial plot's own views: turned and tipped from the ring, which stays open for the next step. */
+    fun theRingTurnsThePlot(w: Int, h: Int) {
+        fun facing() = compose.onAllNodes(hasText("Facing ", substring = true)).fetchSemanticsNodes().firstNotNullOf { n ->
+            n.config[SemanticsProperties.Text].firstNotNullOfOrNull { Regex("Facing (\\d+)°").find(it.text) } }.groupValues[1].toInt()
+        checks.show(LookCase(Looks.RADIAL, "turning", w, h, "plot")); settle()
+        checks.press("Plot menu"); checks.press("3D view"); settle()
+        assertTrue("no bar of buttons", !shown("Spin")); assertTrue("tipped a little to start with", shown("looking 30° down"))
+        checks.press("Plot menu")
+        checks.press("Look straight down"); settle(); assertTrue(shown("Facing 000°")); assertTrue(shown("looking 90° down"))
+        checks.press("Look from the side"); settle(); assertTrue("the ring stayed open, and it looks level", shown("looking 0° down"))
+        // It never comes to rest while it turns, so the clock is moved by hand.
+        compose.mainClock.autoAdvance = false
+        checks.press("Turn slowly"); repeat(60) { compose.mainClock.advanceTimeByFrame() }
+        assertTrue("it turns by itself", facing() in 5..60)
+        checks.press("Turning: tap to stop"); compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.autoAdvance = true; settle()
+        checks.press("Projected profile"); settle(); assertTrue("no steps beside the dial", !shown("+15°"))
+        checks.press("Plot menu")
+        val best = facing()
+        checks.press("Face 5° more"); checks.press("Face 5° more"); settle(); assertEquals((best + 10) % 360, facing())
+        checks.press("Face 5° less"); settle(); assertEquals((best + 5) % 360, facing())
+        checks.press("Best"); settle(); assertEquals(best, facing())
     }
 
     /** The number keys go from screen to screen, and the sketch answers its own keys. */

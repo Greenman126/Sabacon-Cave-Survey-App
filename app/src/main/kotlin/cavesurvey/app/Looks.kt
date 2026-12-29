@@ -56,9 +56,9 @@ class Look(
 }
 
 object Looks {
-    /** The look the app has had so far. */
+    /** The look the app had before there were others. */
     val CLASSIC = Look(
-        "classic", "Classic", "The look the app has now", Setout.CLASSIC,
+        "classic", "Classic", "Small buttons in bars along the top and bottom", Setout.CLASSIC,
         background = Color(0xFF101418), surface = Color(0xFF1A2026), panel = Color(0xFF182029),
         // Buttons: a step lighter than the panels, so a plain button still reads as a button.
         raised = Color(0xFF29323C), line = Color(0xFF222A31),
@@ -145,9 +145,13 @@ object Looks {
         backsight = CLASSIC.backsight, backsightGood = CLASSIC.backsightGood, backsightNote = CLASSIC.backsightNote,
     )
 
-    val all: List<Look> = listOf(CLASSIC, BIG, SIDE, NIGHT, RADIAL)
+    /** The look the app opens in until another is picked. */
+    val START = RADIAL
 
-    fun of(id: String?): Look = all.firstOrNull { it.id == id } ?: CLASSIC
+    /** In the order the chooser shows them. */
+    val all: List<Look> = listOf(RADIAL, CLASSIC, BIG, SIDE, NIGHT)
+
+    fun of(id: String?): Look = all.firstOrNull { it.id == id } ?: START
 }
 
 /** The brightest a sketch line may be on paper: dark enough for thin lines to show (4.5 to 1 against the page). */

@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import cavesurvey.core.Lengths
@@ -183,8 +185,11 @@ fun SurveyListScreen(model: AppModel, home: HomeActions = HomeActions(), startSh
     val importButton: @Composable () -> Unit = { BigButton(importLabel, startImport, enabled = !model.importBusy) }
     // The big and night looks keep their buttons at the bottom, by the thumbs; the others at the top.
     val low = Field.look.layout == Setout.BIG || Field.look.layout == Setout.MAP
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        if (low) Text("Surveys", Modifier.padding(horizontal = 4.dp, vertical = 6.dp), style = MaterialTheme.typography.titleLarge, color = Field.text)
+    // In Radial they are on a ring.
+    val ringed = Field.look.layout == Setout.RADIAL
+    val card = remember { mutableStateOf(false) }
+    val screen: @Composable () -> Unit = { Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        if (low || ringed) Text("Surveys", Modifier.padding(horizontal = 4.dp, vertical = 6.dp), style = MaterialTheme.typography.titleLarge, color = Field.text)
         else androidx.compose.foundation.layout.BoxWithConstraints {
             val narrow = maxWidth < 660.dp
             // On a small phone the switch moves to the second row, so the title keeps its room.
@@ -215,7 +220,7 @@ fun SurveyListScreen(model: AppModel, home: HomeActions = HomeActions(), startSh
                 }
             }
         }
-        cavesurvey.app.backup.CardBackupRow(model, home.pickCard)
+        cavesurvey.app.backup.CardBackupRow(model, home.pickCard, card, button = !ringed)
         if (model.lowStorage) Notice("Storage is nearly full. Free some space before a long trip.")
         model.notice?.let { Notice(it) }
         if (model.closedFolders.isNotEmpty()) {
@@ -234,13 +239,15 @@ fun SurveyListScreen(model: AppModel, home: HomeActions = HomeActions(), startSh
         val active = model.surveys.filter { !it.archived }
         val archived = model.surveys.filter { it.archived }
         if (active.isEmpty()) {
-            Text(if (archived.isEmpty()) "No surveys yet." else "No surveys in the list.",
+            Text((if (archived.isEmpty()) "No surveys yet." else "No surveys in the list.") + if (ringed) " Tap the round button and then New to start one." else "",
                 style = MaterialTheme.typography.bodyLarge, color = Field.muted)
         }
         Box(Modifier.weight(1f)) {
             SurveyList(active, archived, showArchived, { showArchived = it },
                 onOpen = { model.openSurvey(it) },
-                onLongPress = { e -> asking = e to if (e.archived) SurveyAsk.ARCHIVED else SurveyAsk.ARCHIVE })
+                onLongPress = { e -> asking = e to if (e.archived) SurveyAsk.ARCHIVED else SurveyAsk.ARCHIVE },
+                // The last survey can be scrolled clear of the round button.
+                foot = if (ringed) 64.dp else 0.dp)
         }
         if (low) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
             Box(Modifier.widthIn(max = 640.dp)) {
@@ -255,7 +262,14 @@ fun SurveyListScreen(model: AppModel, home: HomeActions = HomeActions(), startSh
                 }
             }
         }
-    }
+    } }
+    if (ringed) {
+        val ring = remember { RingState() }
+        RingLayer(ring, listOf(ringPuck(SURVEYS_RING, "Surveys menu")), here = SURVEYS_RING, rings = {
+            surveysRing(ring, home, new = { creating = true }, stats = { model.openAllStats() }, importFile = startImport,
+                importLabel = if (model.importBusy) importLabel else null, look = { choosingLook = true }, card = { card.value = true })
+        }) { screen() }
+    } else screen()
     if (choosingLook) LookDialog(home.setLook) { choosingLook = false }
     asking?.let { (e, ask) ->
         SurveyAskDialog(e, ask, cardOn = model.card.status.state != cavesurvey.app.backup.CardBackupController.State.OFF,
@@ -293,6 +307,8 @@ fun SurveyList(
     onShowArchived: (Boolean) -> Unit,
     onOpen: (SurveyLibrary.Entry) -> Unit,
     onLongPress: (SurveyLibrary.Entry) -> Unit,
+    /** Room left under the last one. */
+    foot: Dp = 0.dp,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     @Composable
@@ -323,7 +339,7 @@ fun SurveyList(
                 color = if (dim) Field.muted else Field.accent, maxLines = 1)
         }
     }
-    LazyVerticalGrid(GridCells.Adaptive(COLUMN), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyVerticalGrid(GridCells.Adaptive(COLUMN), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = foot), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(active, key = { it.folder.path }) { row(it) }
         if (archived.isNotEmpty()) {
             item(key = "archived-line", span = { GridItemSpan(maxLineSpan) }) {

@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** The look chosen on the Surveys screen; the build's own until one is. */
-    private var look by mutableStateOf(Looks.CLASSIC)
+    private var look by mutableStateOf(Looks.START)
 
     /** Keys nothing on the screen used, from a real keyboard. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {

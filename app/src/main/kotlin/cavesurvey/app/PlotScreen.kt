@@ -316,15 +316,13 @@ fun PlotScreen(
                 FacingPicker(shownFacing, plot.bestFacing, { facing = it }, { picking = true; pickTouch++ },
                     Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp))
             }
+            val onTop = { spin = false; turnFacing = 0.0; turnTilt = 90.0 }
+            val onSide = { spin = false; turnTilt = 0.0 }
+            val turned = "${facingLabel(shownTurnFacing)} · looking ${fmt(kotlin.math.abs(turnTilt), 0)}° ${if (turnTilt >= 0) "down" else "up"}"
             val turnControls: @Composable (Modifier) -> Unit = { m ->
-                TurnControls(
-                    onTop = { spin = false; turnFacing = 0.0; turnTilt = 90.0 },
-                    onSide = { spin = false; turnTilt = 0.0 },
-                    spin = spin, onSpin = { spin = !spin },
-                    readout = "${facingLabel(shownTurnFacing)} · looking ${fmt(kotlin.math.abs(turnTilt), 0)}° ${if (turnTilt >= 0) "down" else "up"}",
-                    modifier = m,
-                )
+                TurnControls(onTop, onSide, spin = spin, onSpin = { spin = !spin }, readout = turned, modifier = m)
             }
+            fun face(b: Double) { picking = true; pickTouch++; facing = normalizeBearing(kotlin.math.round(b)) }
             if (bars) {
                 if (view == PlotView.TURN && plot != null) turnControls(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp))
                 HorizontalDivider(color = Field.line)
@@ -366,11 +364,11 @@ fun PlotScreen(
                         Column(Modifier.background(Field.background.copy(alpha = 0.78f), RoundedCornerShape(Field.corner)).padding(horizontal = 6.dp)) {
                             Text("${survey.info.name} · ${view.label}", style = MaterialTheme.typography.labelLarge, color = Field.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(summary(plot?.layout, unit), style = MaterialTheme.typography.bodySmall, color = Field.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (view == PlotView.TURN && plot != null) Text(turned, style = MaterialTheme.typography.bodySmall, color = Field.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     if (view == PlotView.PROJECTED && plot != null) FacingPicker(shownFacing, plot.bestFacing, { facing = it }, { picking = true; pickTouch++ },
-                        Modifier.widthIn(max = 460.dp).floating().padding(6.dp))
-                    if (view == PlotView.TURN && plot != null) turnControls(Modifier.widthIn(max = 460.dp).floating().padding(6.dp))
+                        Modifier.padding(end = 64.dp).widthIn(max = 460.dp).floating().padding(6.dp), steps = false)
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
@@ -388,7 +386,22 @@ fun PlotScreen(
                         RingButton(Spot.NW, "Sketch", ShotListIcons.sketch, "Sketch") { model.openSketch() },
                         RingButton(Spot(13, out = true), "Zoom out", glyph = "−", stays = true) { controls.zoomOut() },
                         RingButton(Spot(15, out = true), "Zoom in", glyph = "+", stays = true) { controls.zoomIn() },
-                    )
+                    ) + when {
+                        // What only this view has goes either side of the zoom, and the ring stays open for the next step.
+                        plot == null -> emptyList()
+                        view == PlotView.TURN -> listOf(
+                            RingButton(Spot(11, out = true), "Look from the side", SketchIcons.fromSide, "Level", stays = true, pick = onSide),
+                            RingButton(Spot(1, out = true), "Look straight down", SketchIcons.fromTop, "Top", stays = true, pick = onTop),
+                            RingButton(Spot(3, out = true), if (spin) "Turning: tap to stop" else "Turn slowly", SketchIcons.spin, "Spin", tint = if (spin) Field.accent else null, stays = true) { spin = !spin },
+                        )
+                        view == PlotView.PROJECTED -> listOf(
+                            RingButton(Spot(11, out = true), "Face 5° less", glyph = "−5°", stays = true) { face(shownFacing - 5) },
+                            RingButton(Spot(1, out = true), "Face 5° more", glyph = "+5°", stays = true) { face(shownFacing + 5) },
+                            RingButton(Spot(3, out = true), "Best: broadside to the cave", SketchIcons.facing, "Best", stays = true,
+                                tint = if (kotlin.math.round(shownFacing) == kotlin.math.round(plot.bestFacing)) Field.accent else null) { face(plot.bestFacing) },
+                        )
+                        else -> emptyList()
+                    }
                 }) { Box(Modifier.fillMaxSize(), content = body) } else body()
             }
         }

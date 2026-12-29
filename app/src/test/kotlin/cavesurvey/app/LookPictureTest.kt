@@ -31,16 +31,16 @@ class LookPictureTest {
         while ((model.survexBusy || model.survex == null) && System.currentTimeMillis() < deadline) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(20) }
         for (look in looks) for (screen in screens) {
             Field.look = look
-            when (screen) { "shots" -> model.goToShots(); "plot" -> model.openPlot(); else -> model.openSketch() }
+            when (screen) { "shots" -> model.goToShots(); "plot" -> model.openPlot(); "stats" -> model.openSurveyStats(); "sketch" -> model.openSketch() }
             captureRoboImage("build/screenshots/look-${look.id}-$window-$screen.png") {
-                FieldTheme { Box(Modifier.fillMaxSize().background(Field.background)) { AppRoot(model, {}) } }
+                FieldTheme { Box(Modifier.fillMaxSize().background(Field.background)) { if (screen == "surveys") SurveyListScreen(model) else AppRoot(model, {}) } }
             }
         }
     }
 
     @After fun backToClassic() { Field.look = Looks.CLASSIC }
 
-    @Test @Config(qualifiers = "w411dp-h891dp-port-xhdpi") fun phone() = draw("phone")
+    @Test @Config(qualifiers = "w411dp-h891dp-port-xhdpi") fun phone() { draw("phone"); draw("phone", listOf(Looks.RADIAL), listOf("surveys", "stats")) }
     @Test @Config(qualifiers = "w600dp-h960dp-port-tvdpi") fun tabletUpright() = draw("tablet-upright", listOf(Looks.SIDE, Looks.RADIAL), listOf("shots"))
     @Test @Config(qualifiers = "w924dp-h1480dp-port-mdpi") fun largeTabletUpright() = draw("large-tablet-upright", listOf(Looks.SIDE, Looks.RADIAL), listOf("shots"))
     @Test @Config(qualifiers = "w960dp-h600dp-land-tvdpi") fun tablet() = draw("tablet")

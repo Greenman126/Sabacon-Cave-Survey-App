@@ -60,37 +60,6 @@ jobs:
           name: cave-survey-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
-      # The same app opening in each of the four looks to choose from (docs/LOOKS.md). Any of the
-      # APKs can change to any look, so these only save a tap; drop this step once one is picked.
-      - name: Build an APK that opens in each new look
-        run: |
-          mkdir -p looks
-          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
-          for look in big side night radial; do
-            ./gradlew :app:assembleDebug -Plook=$look
-            cp app/build/outputs/apk/debug/*.apk "looks/cave-survey-$look.apk"
-            "$apksigner" verify --print-certs "looks/cave-survey-$look.apk" | grep -qi "e82b4e21b353c7bdba51ae8f391fb6c74ecffbbbaf2fa7e9e506ee2a52321e34"
-            # The look it opens in, read back out of the APK itself.
-            "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" dex code --class cavesurvey.app.CaveSurveyApp "looks/cave-survey-$look.apk" \
-              | grep -m1 "const-string .*\"$look\""
-          done
-
-      - name: Keep the Big buttons APK
-        uses: actions/upload-artifact@v4
-        with: { name: look-1-big-buttons-apk, path: looks/cave-survey-big.apk }
-
-      - name: Keep the Side by side APK
-        uses: actions/upload-artifact@v4
-        with: { name: look-2-side-by-side-apk, path: looks/cave-survey-side.apk }
-
-      - name: Keep the Night APK
-        uses: actions/upload-artifact@v4
-        with: { name: look-3-night-apk, path: looks/cave-survey-night.apk }
-
-      - name: Keep the Radial APK
-        uses: actions/upload-artifact@v4
-        with: { name: look-4-radial-apk, path: looks/cave-survey-radial.apk }
-
       - name: Keep the test reports
         if: always()
         uses: actions/upload-artifact@v4

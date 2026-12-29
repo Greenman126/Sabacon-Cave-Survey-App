@@ -1,6 +1,7 @@
 package cavesurvey.app.backup
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,8 +42,12 @@ private val day = DateTimeFormatter.ofPattern("d MMM yyyy")
 
 /** One line on the Surveys screen saying whether the SD card backup is working, and a button for it. */
 @Composable
-fun CardBackupRow(model: AppModel, onPick: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
+fun CardBackupRow(
+    model: AppModel, onPick: () -> Unit, opened: MutableState<Boolean> = remember { mutableStateOf(false) },
+    /** With no button of its own a tap anywhere on the row opens the card's dialog. */
+    button: Boolean = true,
+) {
+    var open by opened
     val st = model.card.status
     val (dot, text) = when (st.state) {
         CardBackupController.State.OFF -> Field.muted to "SD card backup is off"
@@ -55,6 +61,7 @@ fun CardBackupRow(model: AppModel, onPick: () -> Unit) {
     }
     Row(
         Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Field.panel, RoundedCornerShape(Field.corner))
+            .then(if (button) Modifier else Modifier.heightIn(min = Field.touch).clickable(onClickLabel = "SD card backup") { open = true })
             .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -62,8 +69,10 @@ fun CardBackupRow(model: AppModel, onPick: () -> Unit) {
         Spacer(Modifier.size(10.dp))
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             color = if (st.paused) Field.warnText else Field.muted)
-        Spacer(Modifier.size(8.dp))
-        BigButton("SD card", { open = true })
+        if (button) {
+            Spacer(Modifier.size(8.dp))
+            BigButton("SD card", { open = true })
+        }
     }
     if (open) CardBackupDialog(model, onPick = { open = false; onPick() }, onDismiss = { open = false })
 }

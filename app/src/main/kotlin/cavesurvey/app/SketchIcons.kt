@@ -122,6 +122,15 @@ object SketchIcons {
         moveTo(12f, 5.5f); lineTo(14.5f, 12f); lineTo(12f, 18.5f); lineTo(9.5f, 12f); close()
     }, { moveTo(12f, 5.5f); lineTo(14.5f, 12f); lineTo(9.5f, 12f); close() })
 
+    /** The 3D view from straight above: an arrow down onto the ground. */
+    val fromTop = icon("from-top", { moveTo(12f, 3f); lineTo(12f, 15f); moveTo(7.5f, 10.5f); lineTo(12f, 15f); lineTo(16.5f, 10.5f); moveTo(4f, 20f); lineTo(20f, 20f) })
+
+    /** The 3D view from the side: an arrow across to an upright. */
+    val fromSide = icon("from-side", { moveTo(3f, 12f); lineTo(15f, 12f); moveTo(10.5f, 7.5f); lineTo(15f, 12f); lineTo(10.5f, 16.5f); moveTo(20f, 4f); lineTo(20f, 20f) })
+
+    /** The 3D view turning by itself: an arrow most of the way round. */
+    val spin = icon("spin", { moveTo(19.5f, 9f); arcTo(8f, 8f, 0f, true, false, 20f, 13f); moveTo(20.5f, 3.5f); lineTo(19.5f, 9f); lineTo(14f, 8f) })
+
     /** Changes not saved: a warning sign. */
     val warning = icon("warning", {
         moveTo(12f, 3f); lineTo(22f, 20f); lineTo(2f, 20f); close()

@@ -49,8 +49,6 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
-        // The look the app starts with until one is picked: -Plook=big, side or night. See docs/LOOKS.md.
-        buildConfigField("String", "LOOK", "\"${providers.gradleProperty("look").getOrElse("classic")}\"")
     }
 
     // One fixed debug key, kept in the repository, so every build from GitHub installs over

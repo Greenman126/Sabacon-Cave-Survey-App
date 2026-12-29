@@ -1,19 +1,20 @@
 # The app's looks
 
-The whole app draws in any of five looks. Pick one under **Surveys > Look** (in Big buttons and
-Night: **Surveys > More > Look**); it changes at once and is remembered. The surveys, sketches,
+The whole app draws in any of five looks. It opens in **Radial**, picked on 29 Dec 2026. Another is
+under **Look** on the Surveys screen: on the round button's ring in Radial, behind **More** in Big buttons
+and Night. It changes at once and is remembered. The surveys, sketches,
 exports and prints are the same in every look: only the screen changes.
 
 | Look | For | Set-out |
 |---|---|---|
-| Classic | the look the app has had | one screen at a time, small buttons along the top |
+| **Radial** | sketching, small screens, anyone who wants the toolbars gone | the list or the drawing fills the window; one or two small round buttons open a ring of eight |
+| Classic | the look the app had first | one screen at a time, small buttons along the top |
 | **Big buttons** | wet gloves, mud, moving about | the things done at every station are large named buttons at the bottom edge (the right edge sideways), the last shot is read back in large numbers |
 | **Side by side** | a desk, daylight, a laptop or a large tablet | dark ink on paper white; list, plot and sketch next to each other sideways, as many as the window has room for; upright one at a time |
 | **Night** | the dark, with eyes used to it | the plot fills the screen and the rest floats over it, in red and amber only |
-| **Radial** | sketching, small screens, anyone who wants the toolbars gone | the list or the drawing fills the window; one or two small round buttons open a ring of eight |
 
-`./gradlew :app:assembleDebug -Plook=big` (or `side`, `night`, `radial`) builds an APK that opens in that
-look until another is picked. Code: `Looks.kt` (every colour and size), `BigScreens.kt`,
+Radial opens once even on a device where another look was picked while they were being compared; what is
+picked after that stays (`CaveSurveyApp.look`, `RadialStartTest`). Code: `Looks.kt` (every colour and size), `BigScreens.kt`,
 `SideScreens.kt`, `MapScreen.kt`, `RadialScreens.kt` with `Ring.kt` and `RingShape.kt`; all other screens are shared and read their sizes from the look.
 
 ## What was wrong with the screens before
@@ -58,9 +59,15 @@ Asked for as "a radial interface mode". Read as: no toolbars at all, and the but
 open round a finger, a pen or the pointer. Colours, sizes of the list and everything else are
 Classic's.
 
-- **Shot list and plot**: one round button at the bottom right. **Sketch**: two, the tools at the
+- **Surveys, shot list and plot**: one round button at the bottom right. **Sketch**: two, the tools at the
   left and the symbols at the right, each one ring away. The drawing fills the window behind them,
   and they fade while a line is drawn.
+- The Surveys screen and the shot list have the same things the same way: up adds, down is stats, down and
+  left is files in or out.
+- The plot's 3D and projected views put their own steps on the ring's outer arc (top, level and spin; 5 degrees
+  either way and the best bearing), and the ring stays open between them. The compass dial stays on the
+  drawing, since it is dragged.
+- Statistics has only a way back, and forms keep their buttons beside what is typed.
 - **Tap** a round button and tap a button on its ring. **Flick** from it in a button's direction and
   the ring never opens: up from the tools erases, up and right draws again, left undoes. **Rest** on
   it and the ring comes up under the finger, to slide to a button and lift. While a finger is on a

@@ -28,6 +28,29 @@ fun ringPuck(ring: String, label: String) = Puck(ring, left = false, label) { Ic
 /** The middle of a ring that leads nowhere else: it closes the ring. A touch outside does too. */
 fun closeRing(state: RingState) = RingButton(Spot.MIDDLE, "Close", glyph = "×", pick = { state.close() })
 
+internal const val SURVEYS_RING = "surveys"
+
+/**
+ * The ring on the Surveys screen. A new survey is straight up, where adding a shot is on the shot list, and
+ * stats and files are where they are there too.
+ */
+internal fun surveysRing(
+    ring: RingState, home: HomeActions, new: () -> Unit, stats: () -> Unit, importFile: () -> Unit,
+    /** What to say while a file is being read, when no other can be picked. */
+    importLabel: String?,
+    look: () -> Unit, card: () -> Unit,
+): List<RingButton> = listOf(
+    closeRing(ring),
+    RingButton(Spot.N, "New survey", ShotListIcons.addShot, "New", pick = new),
+    RingButton(Spot.E, "SD card backup", ShotListIcons.card, "SD card", pick = card),
+    // Orange while the screen may turn, as a switch that is on.
+    RingButton(Spot.SE, if (home.sideways) "Sideways allowed: tap to keep upright" else "Kept upright: tap to allow sideways", ShotListIcons.sideways, "Sideways",
+        tint = if (home.sideways) Field.accent else null) { home.setSideways(!home.sideways) },
+    RingButton(Spot.S, "Statistics", ShotListIcons.stats, "Stats", pick = stats),
+    RingButton(Spot.SW, importLabel ?: "Import a file", ShotListIcons.importFile, "Import", enabled = importLabel == null, pick = importFile),
+    RingButton(Spot.W, "Look", ShotListIcons.look, "Look", pick = look),
+)
+
 /**
  * The Radial shot list: the survey's name and the instrument along the top, the list, and one
  * round button. Its ring has everything the toolbar has, adding a shot straight up.

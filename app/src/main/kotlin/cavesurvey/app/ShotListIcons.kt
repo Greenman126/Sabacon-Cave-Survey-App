@@ -86,6 +86,32 @@ object ShotListIcons {
         moveTo(12f, 15f); lineTo(12f, 3.5f); moveTo(7.5f, 8f); lineTo(12f, 3.5f); lineTo(16.5f, 8f)
     })
 
+    /** Import: an arrow down into a tray. */
+    val importFile = icon("import", {
+        moveTo(4f, 14f); lineTo(4f, 19f); quadTo(4f, 20.5f, 5.5f, 20.5f); lineTo(18.5f, 20.5f)
+        quadTo(20f, 20.5f, 20f, 19f); lineTo(20f, 14f)
+        moveTo(12f, 3.5f); lineTo(12f, 15f); moveTo(7.5f, 10.5f); lineTo(12f, 15f); lineTo(16.5f, 10.5f)
+    })
+
+    /** The app's look: a disc, half of it dark. */
+    val look = icon("look", {
+        moveTo(12f, 3.5f); arcTo(8.5f, 8.5f, 0f, true, true, 12f, 20.5f); arcTo(8.5f, 8.5f, 0f, true, true, 12f, 3.5f); close()
+    }, { moveTo(12f, 3.5f); arcTo(8.5f, 8.5f, 0f, false, true, 12f, 20.5f); close() })
+
+    /** Allow sideways: a tablet on its side, with an arrow turning over it. */
+    val sideways = icon("sideways", {
+        moveTo(4f, 11f); lineTo(20f, 11f); quadTo(21.5f, 11f, 21.5f, 12.5f); lineTo(21.5f, 19f); quadTo(21.5f, 20.5f, 20f, 20.5f)
+        lineTo(4f, 20.5f); quadTo(2.5f, 20.5f, 2.5f, 19f); lineTo(2.5f, 12.5f); quadTo(2.5f, 11f, 4f, 11f); close()
+        moveTo(6f, 7f); quadTo(12f, 1.5f, 18f, 6f); moveTo(18.5f, 2.5f); lineTo(18f, 6f); lineTo(14.5f, 6.5f)
+    })
+
+    /** The SD card backup: a card with its corner cut off. */
+    val card = icon("card", {
+        moveTo(10f, 3f); lineTo(17.5f, 3f); quadTo(19f, 3f, 19f, 4.5f); lineTo(19f, 19.5f); quadTo(19f, 21f, 17.5f, 21f)
+        lineTo(6.5f, 21f); quadTo(5f, 21f, 5f, 19.5f); lineTo(5f, 8f); close()
+        moveTo(10f, 7f); lineTo(10f, 10f); moveTo(13f, 7f); lineTo(13f, 10f); moveTo(16f, 7f); lineTo(16f, 10f)
+    })
+
     /** A line from [r0] to [r1] units out from (cx, cy), at [deg] degrees clockwise from up. */
     private fun PathBuilder.ray(cx: Float, cy: Float, deg: Float, r0: Float, r1: Float) {
         val a = Math.toRadians(deg.toDouble())

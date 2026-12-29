@@ -552,3 +552,11 @@ was a new one after each turn, so it jumped to the newest shot from wherever som
 Side by side the plot went back to its plan and the sketch shut its open panel. In the looks that did keep the
 place, turning to a shorter window left the newest shot below the edge. The place is now kept apart
 from the list (`ShotPlace`) and the pane moves whole. `LookTurnTest` failed on all of these before.
+
+### Radial for everything
+
+Picked on 29 Dec 2026 ("Let's make radial the style for everything for now"). The app opens in it, once
+even where another look had been picked before, and the other four stay under Look. Two sets of toolbars
+were left in it and are on rings now: the Surveys screen's six buttons, and the steps of the plot's 3D and
+projected views. The projected view's 15 degree steps went, as the dial is quicker for a large turn. The APK
+built for each look is gone from the build: there is one again.

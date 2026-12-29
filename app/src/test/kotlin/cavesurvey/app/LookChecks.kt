@@ -121,17 +121,19 @@ class LookChecks(
     fun ringProblems(): List<String> {
         val c = case!!
         val ways = when (c.screen) {
+            "surveys" -> listOf(listOf("Surveys menu"))
             "shots" -> listOf(listOf("Shot menu"))
-            "plot" -> listOf(listOf("Plot menu"))
+            "plot" -> listOf(listOf("Plot menu"), listOf("Plot menu", "3D view", "Plot menu"), listOf("Plot menu", "Projected profile", "Plot menu"))
             "sketch" -> listOf(listOf("Tools: "), listOf("Tools: ", "Views, scraps"), listOf("Symbols: "), listOf("Symbols: ", "Symbols: Row A"))
             else -> return emptyList()
         }
         return ways.flatMap { way ->
             show(c.copy(window = c.window + way)) // the screen afresh, with no ring open
             way.forEach(::press)
-            // Eight buttons and a middle, or nearly: a ring that never opened would have nothing wrong with it.
+            // Eight buttons and a middle, or nearly (six on the Surveys screen): a ring that never opened would have nothing wrong with it.
+            val least = if (c.screen == "surveys") 7 else 8
             val shown = compose.onNodeWithTag(RING_TAG).fetchSemanticsNode().let { r -> compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().count { r.isAbove(it) } }
-            problems().map { "ring ${way.last()}: $it" } + if (shown < 8) listOf("ring ${way.last()} shows only $shown buttons") else emptyList()
+            problems().map { "ring ${way.last()}: $it" } + if (shown < least) listOf("ring ${way.last()} shows only $shown buttons") else emptyList()
         }.also { show(c) }
     }
 
