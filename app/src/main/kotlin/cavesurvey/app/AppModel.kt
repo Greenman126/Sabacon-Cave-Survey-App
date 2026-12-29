@@ -558,6 +558,8 @@ class AppModel(
     fun closeSurvey() {
         // Readings go into the open survey only; the instrument keeps any later ones in memory.
         instrument.disconnect()
+        // Side by side has the way out beside the sketch: left open, it would be the next survey's sketch too.
+        if (sketches.isNotEmpty()) closeSketch()
         val s = survey
         if (s != null) background { s.flushSvx(); card.syncNow(s.folder); SurveyBackup.zip(s.folder) }
         card.watch(null)
