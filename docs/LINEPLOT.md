@@ -9,9 +9,9 @@ to the survey folder.
 - **Plan / Profile / Projected / 3D** switch views. **Splays** and **Labels** show or hide them.
 - Pinch or drag to move around. **+**, **−** and double-tap zoom in steps, which is easier
   with gloves. **Fit** brings the whole survey back.
-- **Depth** colors the legs and stations by height, light at the top of the cave to dark at the bottom, in all four
-  views. A pitch shows every color it goes through. The strip at the top right gives the heights of the highest and lowest
-  stations from the first one. The choice is kept (`DepthBands` in lib/plot; the colors are each look's own, `Look.depth`).
+- **Depth** colors the station dots by height, light at the top of the cave to dark at the bottom, in all four views. The
+  legs keep their own color. The strip at the top right gives the heights of the highest and lowest stations from the first
+  one. The choice is kept (`DepthBands` in lib/plot; the colors are each look's own, `Look.depth`).
 - Tap a station to see how far it is east, north and above or below the first station.
   **Shots at 4** under it opens the shot list on that station's legs and splays alone (its splays
   too when the list hides them). **Show all**, Back or a new shot brings the whole list back.

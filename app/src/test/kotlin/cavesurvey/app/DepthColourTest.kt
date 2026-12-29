@@ -14,7 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The lineplot coloured by depth: the colours of each look, and the switch on the ring. */
+/** The plot's stations coloured by depth: the colours of each look, and the switch on the ring. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [28], qualifiers = "w1920dp-h1080dp-land-mdpi")
@@ -40,10 +40,10 @@ class DepthColourTest {
         val m = phone.model
         if (m.depthColours) m.toggleDepthColours()
         compose.runOnUiThread { m.openPlot() }; phone.settle()
-        phone.ring("Plot menu", "Color by depth")
+        phone.ring("Plot menu", "Color stations by depth")
         assertTrue(m.depthColours && phone.app.depthColours)
         for (view in listOf("Extended profile", "Projected profile", "3D view", "Plan")) phone.ring("Plot menu", view)
-        phone.ring("Plot menu", "Colored by depth")
+        phone.ring("Plot menu", "Stations colored by depth")
         assertFalse(m.depthColours || phone.app.depthColours)
     }
 }
