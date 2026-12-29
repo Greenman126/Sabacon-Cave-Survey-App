@@ -154,7 +154,7 @@ private class Drawing(
     val turn: Turn? = null,
     /** The legs with their own place in this view, where a leg isn't simply drawn from station to station. */
     private val placed: Map<Set<String>, FloatArray> = emptyMap(),
-    /** With colouring by depth: the legs and the stations again, sorted into bands of height. */
+    /** With colouring by depth: the stations again, sorted into bands of height. */
     val deep: DeepNumbers? = null,
 ) {
     fun station(i: Int) = Offset(stations[2 * i], stations[2 * i + 1])
@@ -186,15 +186,10 @@ private class PointNumbers {
     fun toArray(): FloatArray = numbers.copyOf(size)
 }
 
-/** Legs and stations by the band of depth they are in; a leg through several is cut between them. */
+/** The stations by the band of depth they are in, a colour each. */
 private class DeepNumbers(val bands: DepthBands) {
-    private val lines = Array(bands.count) { PointNumbers() }
     private val points = Array(bands.count) { PointNumbers() }
-    fun leg(x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double) = bands.split(z0, z1) { a, b, k ->
-        lines[k].add(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a); lines[k].add(x0 + (x1 - x0) * b, y0 + (y1 - y0) * b)
-    }
     fun station(x: Double, y: Double, z: Double) = points[bands.of(z)].add(x, y)
-    val legs: List<FloatArray> by lazy { lines.map { it.toArray() } }
     val stations: List<FloatArray> by lazy { points.map { it.toArray() } }
 }
 
@@ -432,7 +427,7 @@ fun PlotScreen(
                         if (showSplays) RingButton(Spot.W, "Splays shown: tap to hide", ShotListIcons.splays, "Splays", tint = Field.accent) { showSplays = false }
                             else RingButton(Spot.W, "Splays hidden: tap to show", ShotListIcons.splaysHidden, "Splays") { showSplays = true },
                         RingButton(Spot.NW, "Sketch", ShotListIcons.sketch, "Sketch") { model.openSketch() },
-                        RingButton(Spot(5, out = true), if (byDepth) "Colored by depth: tap for plain" else "Color by depth", ShotListIcons.depth, "Depth",
+                        RingButton(Spot(5, out = true), if (byDepth) "Stations colored by depth: tap for plain" else "Color stations by depth", ShotListIcons.depth, "Depth",
                             tint = if (byDepth) Field.accent else null) { model.toggleDepthColours() },
                         RingButton(Spot(13, out = true), "Zoom out", glyph = "−", stays = true) { controls.zoomOut() },
                         RingButton(Spot(15, out = true), "Zoom in", glyph = "+", stays = true) { controls.zoomIn() },
@@ -474,7 +469,7 @@ private fun ViewMenu(view: PlotView, onView: (PlotView) -> Unit, splays: Boolean
             HorizontalDivider(color = Field.line)
             line("Splays", splays) { onSplays(!splays) }
             line("Station names", labels) { onLabels(!labels) }
-            line("Color by depth", depth, onDepth)
+            line("Color stations by depth", depth, onDepth)
         }
     }
 }
@@ -684,19 +679,20 @@ private fun PlotCanvas(
                 // A broad band behind a badly closing loop, solid, so where its legs meet looks like the rest.
                 drawNumbers(PointMode.Lines, badLoops, lerp(look.background, Field.danger, 0.55f), 12f * px / scale, round, paint)
                 if (showSplays) drawNumbers(PointMode.Lines, drawing.splays, Field.muted.copy(alpha = 0.6f), 1.2f * px / scale, round, paint)
-                val deep = drawing.deep
-                if (deep != null) deep.legs.forEachIndexed { k, part -> drawNumbers(PointMode.Lines, part, look.depthAt(deep.bands.middle(k)), 3.2f * px / scale, round, paint) }
-                else {
-                    drawNumbers(PointMode.Lines, drawing.far, Field.text.copy(alpha = 0.42f), 2f * px / scale, round, paint)
-                    drawNumbers(PointMode.Lines, drawing.legs, Field.text, 2.5f * px / scale, round, paint)
-                }
+                drawNumbers(PointMode.Lines, drawing.far, Field.text.copy(alpha = 0.42f), 2f * px / scale, round, paint)
+                drawNumbers(PointMode.Lines, drawing.legs, Field.text, 2.5f * px / scale, round, paint)
                 drawNumbers(PointMode.Lines, drawing.surface, Field.info, 2.5f * px / scale, round, paint)
                 val dash = 8f * px / scale
                 drawNumbers(PointMode.Lines, drawing.closers, Field.accent, 2f * px / scale, StrokeCap.Butt, paint,
                     PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
                 drawNumbers(PointMode.Lines, wrong, Field.danger, 5f * px / scale, round, paint)
-                if (deep != null) deep.stations.forEachIndexed { k, part -> drawNumbers(PointMode.Points, part, look.depthAt(deep.bands.middle(k)), 9f * px / scale, round, paint) }
-                else drawNumbers(PointMode.Points, drawing.stations, Field.accent, 9f * px / scale, round, paint)
+                val deep = drawing.deep
+                if (deep == null) drawNumbers(PointMode.Points, drawing.stations, Field.accent, 9f * px / scale, round, paint)
+                else {
+                    // Larger than plain ones, with the page showing round each, so the colour reads apart from the legs.
+                    drawNumbers(PointMode.Points, drawing.stations, look.background, 17f * px / scale, round, paint)
+                    deep.stations.forEachIndexed { k, part -> drawNumbers(PointMode.Points, part, look.depthAt(deep.bands.middle(k)), 13f * px / scale, round, paint) }
+                }
             }
 
             fun toScreen(p: Offset) = Offset(pan.x + p.x * scale, pan.y - p.y * scale)
@@ -917,10 +913,7 @@ private fun planDrawing(l: Layout, deep: DeepNumbers? = null): Drawing {
     val legs = PointNumbers()
     val surface = PointNumbers()
     for (leg in l.legs) with(if (leg.surface) surface else legs) { add(leg.start.x, leg.start.y); add(leg.end.x, leg.end.y) }
-    if (deep != null) {
-        for (leg in l.legs) if (!leg.surface) deep.leg(leg.start.x, leg.start.y, leg.start.z, leg.end.x, leg.end.y, leg.end.z)
-        for (st in l.stations.values) deep.station(st.at.x, st.at.y, st.at.z)
-    }
+    if (deep != null) for (st in l.stations.values) deep.station(st.at.x, st.at.y, st.at.z)
     val splays = PointNumbers()
     for (s in l.splays) { splays.add(s.start.x, s.start.y); splays.add(s.end.x, s.end.y) }
     val at = stations.toArray(); val shots = splays.toArray()
@@ -934,10 +927,7 @@ private fun profileDrawing(d: PlotData, deep: DeepNumbers? = null): Drawing {
     val legs = PointNumbers()
     val closers = PointNumbers()
     for (leg in p.legs) with(if (leg.closesLoop) closers else legs) { add(leg.start.s, leg.start.z); add(leg.end.s, leg.end.z) }
-    if (deep != null) {
-        for (leg in p.legs) if (!leg.closesLoop) deep.leg(leg.start.s, leg.start.z, leg.start.z, leg.end.s, leg.end.z, leg.end.z)
-        for (sz in p.stations.values) deep.station(sz.s, sz.z, sz.z)
-    }
+    if (deep != null) for (sz in p.stations.values) deep.station(sz.s, sz.z, sz.z)
     val splays = PointNumbers()
     for (s in p.splays) { splays.add(s.start.s, s.start.z); splays.add(s.end.s, s.end.z) }
     val at = stations.toArray(); val shots = splays.toArray(); val loops = closers.toArray()
@@ -975,10 +965,6 @@ private fun turnDrawing(d: PlotData, turn: Turn, view: PlotView, deep: DeepNumbe
             else -> legs
         }
         target.see(leg.start); target.see(leg.end)
-        if (deep != null && !leg.surface) {
-            depth(leg.start); val x = seen[0]; val y = seen[1]
-            depth(leg.end); deep.leg(x, y, leg.start.z, seen[0], seen[1], leg.end.z)
-        }
     }
     if (deep != null) for (st in l.stations.values) { turn.see(st.at.x - r.centre.x, st.at.y - r.centre.y, st.at.z - r.centre.z, seen); deep.station(seen[0], seen[1], st.at.z) }
     val splays = PointNumbers()
