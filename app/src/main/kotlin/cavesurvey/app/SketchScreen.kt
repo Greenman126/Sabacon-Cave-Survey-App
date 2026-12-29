@@ -1242,6 +1242,8 @@ private fun moreRing(model: AppModel, session: SketchSession, ui: SketchUi): Lis
     add(RingButton(Spot.SW, "Scraps: ${session.nameOf(session.scrap)}", SketchIcons.scraps, "Scraps", on = ui.scrapsOpen) { ui.scrapsOpen = !ui.scrapsOpen })
     add(RingButton(Spot.W, "Shot list", ShotListIcons.shots, "Shots") { model.closeSketch() })
     add(RingButton(Spot.NW, "Paper size", SketchIcons.paper, "Paper") { ui.view.paper() })
+    // Further out: what isn't about the drawing itself.
+    add(RingButton(Spot(3, out = true), "Lock the screen against water", ShotListIcons.lock, "Lock") { model.lock.lock() })
 }
 
 /** The preset: a button showing the one in use, with the others on a menu under it. */

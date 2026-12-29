@@ -98,4 +98,5 @@ private fun listRing(model: AppModel, v: ShotView, dialogs: ShotDialogs, ring: R
     RingButton(Spot.S, "Statistics", ShotListIcons.stats, "Stats") { model.openSurveyStats() },
     RingButton(Spot.SW, "Export", ShotListIcons.export, "Export") { dialogs.exporting = true },
     RingButton(Spot.W, "Survey details", ShotListIcons.details, "Details") { dialogs.details = true },
+    RingButton(Spot.NW, "Lock the screen against water", ShotListIcons.lock, "Lock") { model.lock.lock() },
 )

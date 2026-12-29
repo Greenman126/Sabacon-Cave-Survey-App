@@ -478,6 +478,9 @@ class AppModel(
         screen = to
     }
 
+    /** The wet screen lock. A window opened again, or turned, is still locked. */
+    val lock = WetLock()
+
     /** The station (or leg) whose shots the shot list shows alone, picked on the plot; null for the whole list. */
     var looking by mutableStateOf<ShotsAt?>(null)
         private set

@@ -142,7 +142,7 @@ private fun ShotsPane(model: AppModel, v: ShotView, dialogs: ShotDialogs, back: 
                 if (back) BackButton({ model.closeSurvey() }, "Back to surveys")
                 SurveyTitle(v, Modifier.weight(1f).padding(horizontal = 4.dp))
                 SplayToggle(model.showSplays, v.facts.splays) { model.toggleSplays() }
-                MoreMenu(shotMenu(model, v, dialogs, stats = false).take(2)) { open -> IconTool(ShotListIcons.menu, "Details and export", open) }
+                MoreMenu(shotMenu(model, v, dialogs, stats = false, splays = false)) { open -> IconTool(ShotListIcons.menu, "Details and export", open) }
                 IconTool(ShotListIcons.addShot, "Add a shot", { dialogs.adding = true }, on = true)
                 if (back) InstrumentButtonFor(model)
             }

@@ -39,7 +39,7 @@ import cavesurvey.core.store.SurveyFolder
 import java.io.File
 import java.time.LocalDate
 
-private const val WINDOW = "window"
+internal const val WINDOW = "window"
 
 /** One screen of one look in one window. */
 data class LookCase(val look: Look, val window: String, val w: Int, val h: Int, val screen: String, val fontScale: Float = 1f,
