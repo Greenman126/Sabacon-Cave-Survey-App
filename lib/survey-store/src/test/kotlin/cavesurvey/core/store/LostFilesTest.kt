@@ -86,7 +86,7 @@ class LostFilesTest {
         assertEquals(2, again.shots.size)
         assertEquals(1, again.check.svxShots)
         assertEquals(whole, again.check.svxKept!!.readText())
-        assertTrue("a shot that shots.log doesn't" in again.check.problems.last(), again.check.problems.toString())
+        assertTrue("a shot that shots.log no longer gives" in again.check.problems.last(), again.check.problems.toString())
         // Looked at again before anyone has seen it, there is still the one copy.
         repeat(3) { SurveyFolder.open(dir) }
         again.refreshSvxIfStale()

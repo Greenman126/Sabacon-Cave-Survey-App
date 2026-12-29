@@ -325,6 +325,8 @@ class AppModel(
                 Result.failure(e)
             } catch (e: Exception) {
                 Result.failure(Exception("Could not read that file: ${SurveyLibrary.describe(e)}"))
+            } catch (_: OutOfMemoryError) {
+                Result.failure(Exception("That file is too big for this device to read."))
             }
             onMain {
                 importBusy = false

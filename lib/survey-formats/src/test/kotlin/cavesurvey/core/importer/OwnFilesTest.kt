@@ -99,6 +99,14 @@ class OwnFilesTest {
     }
 
     @Test
+    fun aDateWithDashesIsNotJustItsYear() {
+        val day = LocalDate.of(2026, 12, 21)
+        for (d in listOf("2026.12.21", "2026-12-21", "2026.12.21-2026.12.24")) assertEquals(day, SurvexImport.parseDate(d), d)
+        assertEquals(LocalDate.of(2026, 1, 1), SurvexImport.parseDate("2026-2027"))
+        assertNull(SurvexImport.parseDate("2026-13-41"))
+    }
+
+    @Test
     fun theDetailsReadBackFromSurveySvx() {
         val i = SurveyInfo("Old Mine; \"north\"", LocalDate.of(2026, 3, 4), team = "Ana, Ben", lengthUnit = Lengths.FEET, angleUnit = "grads",
             declination = 2.5, comment = "One.\nTwo.\nThree.\nFour.\nFive.", cave = "Big Cave", sketcher = "Ben")

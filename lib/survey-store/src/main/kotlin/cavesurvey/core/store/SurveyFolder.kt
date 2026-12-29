@@ -52,7 +52,7 @@ data class SurveyCheck(
             if (logMissing) add("shots.log is missing, so the survey opens with no shots")
             for (d in damagedLines) add("shots.log line ${d.lineNumber} is damaged (${d.reason}) and was skipped")
             if (endedMidLine) add("shots.log ended part-way through a line, as after a power cut")
-            if (svxKept != null) add("survey.svx still holds ${if (svxShots == 1) "a shot" else "$svxShots shots"} that shots.log doesn't. " +
+            if (svxKept != null) add("survey.svx still has ${if (svxShots == 1) "a shot" else "$svxShots shots"} that shots.log no longer gives. " +
                 "A copy was kept as backups/${svxKept.name}, which Import can read")
         }
 

@@ -43,6 +43,14 @@ class ShotEntryTest {
         assertNull(parseNumber(""))
     }
 
+    /** The form won't save 360 or more, so a shot just under north must not be shown as 360.00. */
+    @Test
+    fun aShotJustUnderNorthCanBeSavedAgain() {
+        assertEquals("0.00", azimuthText(359.997))
+        assertEquals("359.99", azimuthText(359.99))
+        assertEquals("12.30", azimuthText(12.3))
+    }
+
     @Test
     fun theSignedFlagIsAddedToNumberKeyboardsOnly() {
         val number = EditorInfo().apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL }

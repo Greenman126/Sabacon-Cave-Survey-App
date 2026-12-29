@@ -247,6 +247,8 @@ object SurvexImport {
         }
     }
 
+    /** Three parts, so it can't be a range of years. */
+    private val ISO_DATE = Regex("\\d{4}-\\d{2}-\\d{2}")
     private const val EXCLUDED = "excluded: "
     private const val NO_STATION = "no station yet: "
     /** Stands for the station of a shot that has none. */
@@ -522,8 +524,9 @@ object SurvexImport {
         return out
     }
 
-    /** yyyy.mm.dd, yyyy.mm or yyyy; a range like 2026.12.20-2026.12.21 gives its first day. */
+    /** yyyy.mm.dd, yyyy.mm, yyyy or yyyy-mm-dd; a range like 2026.12.20-2026.12.21 gives its first day. */
     internal fun parseDate(d: String): LocalDate? {
+        if (ISO_DATE.matches(d)) return try { LocalDate.parse(d) } catch (_: Exception) { null }
         val first = d.split('-').first()
         val p = first.split('.').map { it.toIntOrNull() ?: return null }
         return try {
