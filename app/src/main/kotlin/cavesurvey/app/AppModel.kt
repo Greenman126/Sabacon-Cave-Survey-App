@@ -370,13 +370,16 @@ class AppModel(
         }
     }
 
-    /** Saves the open survey's cave, team and sketcher. Shots and Survex are not touched. */
+    /**
+     * Saves the open survey's details. The shots are not touched. Survex runs again when what it is given
+     * has changed: a declination turns every station, and the sketch then offers to follow.
+     */
     fun updateDetails(info: SurveyInfo) {
         val s = survey ?: return
         background {
             s.updateInfo(info)
             checkSurvexFits(s)
-            onMain { if (survey === s) revision++ }
+            onMain { if (survey === s) { revision++; runSurvex() } }
         }
     }
 

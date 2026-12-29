@@ -1,5 +1,7 @@
 package cavesurvey.app
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,11 +17,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cavesurvey.core.LineCodec
 import cavesurvey.core.SurveyInfo
+import cavesurvey.core.TypedDate
 
 /**
  * The survey's name, cave, team, sketcher and comment, which go on the printed survey sheet
- * and into the exports. Surveys made before the app asked for them can be filled in here.
+ * and into the exports, and its date and declination. Surveys made before the app asked for them can be
+ * filled in here. The shots stay as they were read: a declination turns the survey, not its readings.
  */
 @Composable
 fun DetailsDialog(info: SurveyInfo, onDismiss: () -> Unit, onSave: (SurveyInfo) -> Unit) {
@@ -36,13 +41,19 @@ fun DetailsForm(info: SurveyInfo, onDismiss: () -> Unit, onSave: (SurveyInfo) ->
     var team by remember { mutableStateOf(info.team) }
     var sketcher by remember { mutableStateOf(info.sketcher) }
     var comment by remember { mutableStateOf(info.comment) }
+    var date by remember { mutableStateOf(info.date.toString()) }
+    var declination by remember { mutableStateOf(info.declination?.let { LineCodec.num(it) } ?: "") }
+    val day = TypedDate.parse(date)
+    val turn = parseNumber(declination)
+    val turnOk = declination.isBlank() || (turn != null && turn in -90.0..90.0)
+    val turned = turnOk && (turn ?: 0.0) != (info.declination ?: 0.0)
     FormFrame(Modifier.padding(12.dp), maxWidth = 560.dp, inner = 16.dp, buttons = {
         BigButton("Cancel", onDismiss)
         Spacer(Modifier.weight(1f))
         BigButton("Save", {
             onSave(info.copy(name = name.trim(), cave = cave.trim(), team = team.trim(), sketcher = sketcher.trim(),
-                comment = comment.trim()))
-        }, primary = true, enabled = name.isNotBlank())
+                comment = comment.trim(), date = day ?: info.date, declination = turn))
+        }, primary = true, enabled = name.isNotBlank() && day != null && turnOk)
     }) {
         Text("Survey details", style = MaterialTheme.typography.titleLarge, color = Field.text)
         OutlinedTextField(name, { name = it }, label = { Text("Survey name") }, singleLine = true,
@@ -53,6 +64,17 @@ fun DetailsForm(info: SurveyInfo, onDismiss: () -> Unit, onSave: (SurveyInfo) ->
             textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(sketcher, { sketcher = it }, label = { Text("Sketcher") }, singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(date, { date = it }, label = { Text("Date", maxLines = 1) }, singleLine = true, isError = day == null,
+                textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            SignedNumberField("Declination °", declination, { declination = it }, Modifier.weight(1f))
+        }
+        Text(when {
+            day == null -> "The date isn't clear yet. Write it as 2026-12-21."
+            !turnOk -> "The declination is in degrees, from -90 to 90. East is plus, west is minus."
+            turned -> TypedDate.inWords(day) + ". The whole survey turns by ${fmt((turn ?: 0.0) - (info.declination ?: 0.0), 1)}°, and the sketch asks before it follows. Your readings stay as they are."
+            else -> TypedDate.inWords(day) + ". A declination east is plus, west is minus."
+        }, style = MaterialTheme.typography.bodySmall, color = if (day == null || !turnOk) Field.warnText else Field.muted)
         // Notes about the whole survey; Enter starts a new line.
         OutlinedTextField(comment, { comment = it }, label = { Text("Survey comment") }, minLines = 3, maxLines = 8,
             textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
