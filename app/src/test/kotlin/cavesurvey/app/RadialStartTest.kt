@@ -117,7 +117,11 @@ class RadialStartTest {
         ShadowDialog.reset()
         open()
         compose.mainClock.autoAdvance = false
-        fun frame() { compose.mainClock.advanceTimeByFrame(); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
+        fun frame() {
+            // Waiting for idle does this too: Compose's own messenger may have gone with an earlier test's main thread.
+            Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeByFrame(); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        }
         repeat(60) { frame() }
         val form = ShadowDialog.getLatestDialog()
         assertTrue("a form is open", form != null && form.isShowing)
