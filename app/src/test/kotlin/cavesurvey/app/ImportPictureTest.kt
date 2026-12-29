@@ -13,7 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The import preview, on a phone and on the Tab Active2 held sideways, for a two-survey Compass file. */
+/** The import preview, on a phone and on the Tab Active2 held sideways, for a two-survey Compass file and an old one. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [28])
@@ -46,7 +46,22 @@ class ImportPictureTest {
         """.trimIndent(),
     ).joinToString("\n\u000c\n")
 
-    private fun show(name: String) {
+    /** The oldest layout: no FORMAT line, a year with two digits. The app says what it assumed. */
+    private val old = """
+        FRIARS HOLE
+        SURVEY NAME: FH1
+        SURVEY DATE: 7 10 85
+        SURVEY TEAM:
+        Joe Smith, Ann Bee
+        DECLINATION:    -2.00000
+
+            FROM      TO   LENGTH  BEARING      DIP     LEFT       UP     DOWN    RIGHT
+
+             FH1     FH2    25.00   135.00   -10.00     3.00     5.00     2.00     4.00
+             FH2     FH3    10.50   180.00     0.00    -9.90    -9.90    -9.90    -9.90
+    """.trimIndent()
+
+    private fun show(name: String, dat: String = this.dat) {
         val result = SurveyImport.read("Friars Hole.dat", dat.toByteArray())
         captureRoboImage("build/screenshots/$name.png") {
             FieldTheme {
@@ -59,6 +74,9 @@ class ImportPictureTest {
 
     @Test @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
     fun importOnAPhone() = show("import-phone-411dp")
+
+    @Test @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
+    fun oldFileOnAPhone() = show("import-old-compass-phone-411dp", old)
 
     @Test @Config(qualifiers = "w960dp-h552dp-land-tvdpi")
     fun importSideways() = show("import-sideways-960dp")

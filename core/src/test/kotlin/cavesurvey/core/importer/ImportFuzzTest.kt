@@ -152,6 +152,22 @@ class ImportFuzzTest {
         repeat(1500) { mustReadOrRefuse("f$it.dat", mutate(seeds.random(r)).toByteArray(charset("windows-1252"))) }
     }
 
+    /** The layouts of older versions of Compass, with what can stand in them, damaged. */
+    @Test
+    fun damagedOldCompassFiles() {
+        val none = "-9.90 -9.90 -9.90 -9.90"
+        fun file(header: String, vararg rows: String) = (listOf("", "SURVEY NAME: A", "SURVEY DATE: 2 17 85", "SURVEY TEAM:", "", header, "",
+            "FROM TO LENGTH BEARING DIP LEFT UP DOWN RIGHT AZM2 INC2 FLAGS COMMENTS", "") + rows + "\u000c").joinToString("\r\n", postfix = "\r\n")
+        val seeds = listOf(
+            file("DECLINATION:     0.00000", "A1 A2 12.00 135.00 5.00 1.00 2.00 3.00 4.00 12 40 ft", "A2 A3 -5.00 999.00 -90.00 $none"),
+            file("DECLINATION: 1.00  FORMAT: DMMDLRUDLAD", "A1 A2 12.00 135.00 5.00 0.00 0.00 0.00 0.00 #|PCL#", "A2 A2 0.00 0.00 0.00 1.00 1.00 1.00 1.00"),
+            file("DECLINATION: 1.00  FORMAT: DMMDLRUDLAaDdCT  CORRECTIONS: 1.00 2.00 3.00  CORRECTIONS2: 4.00 5.00  DISCOVERY: 1 2 1990  PREFIX: N",
+                "A1 A2 12.00 135.00 -999.00 $none 315.00 -5.00 #|S# x", "A2 )1 5.00 -999.00 5.00 $none 20.00 -999.00", "A2 |B1 5.00 10.00 5.00 $none"),
+        )
+        for (seed in seeds) assertEquals("A", SurveyImport.read("a.dat", seed.toByteArray()).surveys.single().info.name)
+        repeat(1500) { mustReadOrRefuse("f$it.dat", mutate(seeds.joinToString("")).toByteArray(charset("windows-1252"))) }
+    }
+
     @Test
     fun damagedTopoDroidArchives() {
         val good = topoDroidZip(topoSql())

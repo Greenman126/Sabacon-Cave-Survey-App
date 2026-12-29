@@ -86,7 +86,7 @@ object SurveyImport {
         val base = fileName.substringBeforeLast('.').ifBlank { fileName }
         val surveys = when (format) {
             ImportFormat.SURVEX -> SurvexImport.read(decode(bytes), base)
-            ImportFormat.COMPASS -> CompassImport.read(decode(bytes), base)
+            ImportFormat.COMPASS -> CompassImport.read(decode(bytes), base, closed = fileName.endsWith(".clp", ignoreCase = true))
             ImportFormat.TOPODROID -> TopoDroidImport.read(bytes, base)
         }
         val usable = surveys.mapNotNull { usableShots(it) }
