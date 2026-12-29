@@ -22,13 +22,28 @@ import java.time.format.DateTimeFormatter
 object Durable {
     const val TMP_MARK = ".tmp-"
 
-    /** Appends [bytes] in one write and syncs the file. Returns only once they are on disk. */
-    fun append(file: File, bytes: ByteArray) {
+    /**
+     * Appends [bytes] in one write and syncs the file. Returns only once they are on disk. When
+     * it can't (a full disk), it throws with the file as long as it was before, so the next try
+     * doesn't leave half a line, or the same line twice, behind it.
+     */
+    fun append(file: File, bytes: ByteArray) = append(file, bytes) { it.force(true) }
+
+    internal fun append(file: File, bytes: ByteArray, sync: (FileChannel) -> Unit) {
         val isNew = !file.exists()
         FileChannel.open(file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE,
             StandardOpenOption.APPEND).use { ch ->
-            writeFully(ch, bytes)
-            ch.force(true)
+            val before = ch.size()
+            val buf = ByteBuffer.wrap(bytes)
+            try {
+                while (buf.hasRemaining()) ch.write(buf)
+                sync(ch)
+            } catch (e: IOException) {
+                // Only what this call wrote is taken back: if the file is longer than that,
+                // something else added to it meanwhile, and it is left alone.
+                try { if (ch.size() == before + buf.position()) ch.truncate(before) } catch (_: IOException) { }
+                throw e
+            }
         }
         if (isNew) syncDir(file.parentFile)
     }

@@ -158,7 +158,10 @@ class Bric4Driver(
             if (missing.isEmpty()) fetchedForGap = false
         }
         val top = highest
-        if (top != null && idx > top + 1) {
+        if (top != null && idx > top + MOST_MISSING) {
+            // Not a dropped link: its numbering moved on by itself, or the packet is wrong.
+            host.onNotice("The BRIC4's shot numbers jumped from $top to $idx. If shots are missing here, use Get missed.")
+        } else if (top != null && idx > top + 1) {
             for (i in top + 1 until idx) if (i !in received) missing += i
             if (!fetchedForGap) {
                 fetchedForGap = true
@@ -220,6 +223,8 @@ class Bric4Driver(
     companion object {
         const val FLUSH_MS = 1500L
         const val QUIET_MS = 4000L
+        /** A longer jump in shot numbers than this is reported, not treated as that many lost shots. */
+        const val MOST_MISSING = 2000L
         /** Pauses before the quick reconnect tries after a drop. */
         val RETRY_MS = listOf(1000L, 2000L, 4000L)
         /** Pause before starting (or restarting) a background wait. */

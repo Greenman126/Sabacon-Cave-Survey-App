@@ -96,6 +96,13 @@ class SurveyFolder private constructor(
             return s
         }
 
+        /**
+         * The person has been shown what [open] found damaged in this survey's log and carried
+         * on: don't show the same lines every time from now on. They stay in the file. Call it
+         * only while the survey is not open.
+         */
+        fun damageSeen(folder: File) = ShotLog(File(folder, LOG)).noteDamageSeen()
+
         /** One background thread rewrites survey.svx for every open survey when its pause runs out. */
         private val svxScheduler: ScheduledExecutorService by lazy {
             Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "survey-svx").apply { isDaemon = true } }
@@ -206,7 +213,13 @@ class SurveyFolder private constructor(
         require(distance.isFinite() && azimuth.isFinite() && clino.isFinite()) { "a reading must be numbers: $distance $azimuth $clino" }
         require(roll?.isFinite() != false && dip?.isFinite() != false) { "roll and dip must be numbers" }
         val key = if (source != null && index != null) "$source#$index" else null
-        if (key != null && key in dedupe) return RecordResult.Duplicate(key)
+        if (key != null && key in dedupe) {
+            // Sent again because it was not acknowledged: only in memory still, unless saving it works now.
+            if (pending.isNotEmpty() && retryPending() > 0) heldWith(source, index)?.let {
+                return RecordResult.Pending(it, IOException("this reading is still waiting to be saved"))
+            }
+            return RecordResult.Duplicate(key)
+        }
         val e = LogEntry.Reading(nextSeq++, now(), kind, distance, azimuth, clino,
             from = from?.trim()?.ifEmpty { null }, to = to?.trim()?.ifEmpty { null },
             source = source, index = index, roll = roll, dip = dip,
@@ -215,6 +228,12 @@ class SurveyFolder private constructor(
         val shot = reduced.shots.last { it.id == e.seq }
         return if (err == null) RecordResult.Saved(shot) else RecordResult.Pending(shot, err)
     }
+
+    /** The shot with this instrument number, if it or the edit that gave it the number isn't on disk yet. */
+    private fun heldWith(source: String?, index: Long?): Shot? =
+        reduced.shots.firstOrNull { it.source == source && it.index == index }?.takeIf { s ->
+            pending.any { it.seq == s.id || (it is LogEntry.Edit && it.target == s.id && "idx" in it.changes) }
+        }
 
     @Synchronized
     fun edit(shotId: Long, changes: Map<String, String?>): IOException? {

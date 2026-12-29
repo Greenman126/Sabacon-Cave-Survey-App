@@ -213,6 +213,9 @@ class SurveyStatsTest {
         assertEquals("−41.0 ft", StatsFormat.height(Lengths.toMetres(-41.0, "feet"), "feet"))
         assertEquals("+3.2 m", StatsFormat.height(3.2, "metres"))
         assertEquals("0.0 m", StatsFormat.height(0.01, "metres"))
+        assertEquals("99.9 m", StatsFormat.length(99.94, "metres"))
+        assertEquals("100 m", StatsFormat.length(99.96, "metres"))
+        assertEquals("10%", StatsFormat.percent(9.97))
         assertEquals("1.4%", StatsFormat.percent(1.42))
     }
 }

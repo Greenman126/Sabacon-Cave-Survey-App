@@ -226,6 +226,9 @@ class AppModel(
 
     fun leaveRecovery() {
         app.crashMarker.delete()
+        // What was damaged has been shown now; from here on only new damage opens that screen.
+        val shown = (screen as? Screen.Recovery)?.report?.checks.orEmpty().filter { it.damagedLines.isNotEmpty() || it.endedMidLine }
+        if (shown.isNotEmpty()) background { for (c in shown) runCatching { SurveyFolder.damageSeen(c.folder) } }
         refreshList()
         screen = Screen.Surveys
     }

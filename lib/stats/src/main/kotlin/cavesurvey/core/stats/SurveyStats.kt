@@ -295,7 +295,8 @@ object StatsFormat {
     /** A length in [unit]: "1,234 ft", "56.7 m", "3.2 ft". Whole numbers from 100 up. */
     fun length(metres: Double, unit: String): String {
         val v = Lengths.fromMetres(metres, unit)
-        val text = if (abs(v) >= 100) String.format(java.util.Locale.US, "%,d", Math.round(v))
+        // By what it rounds to, so 99.96 is "100", not "100.0".
+        val text = if (abs(v) >= 99.95) String.format(java.util.Locale.US, "%,d", Math.round(v))
         else String.format(java.util.Locale.US, "%.1f", v)
         return "$text ${Lengths.short(unit)}"
     }
@@ -310,5 +311,5 @@ object StatsFormat {
         }
     }
 
-    fun percent(p: Double) = String.format(java.util.Locale.US, if (p < 10) "%.1f%%" else "%.0f%%", p)
+    fun percent(p: Double) = String.format(java.util.Locale.US, if (p < 9.95) "%.1f%%" else "%.0f%%", p)
 }

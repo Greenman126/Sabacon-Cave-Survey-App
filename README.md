@@ -6,8 +6,8 @@ files, runs survey data through Survex, and is built so that no crash can lose a
 
 Status: **early.** Surveys can be made, shots typed in or taken over Bluetooth with a BRIC4,
 DistoX (X310), Cavway X1 or Shetland Attack Pony (SAP5, SAP6), Survex runs on the device, and
-sketches can be drawn. None of the instrument links has been tried with a real instrument yet
-(see `docs/INSTRUMENTS.md`).
+sketches can be drawn. A real BRIC4 has paired and sent its shots; the other instruments have
+only been tried against simulated ones (see `docs/INSTRUMENTS.md`).
 
 ## What is here
 
@@ -42,6 +42,13 @@ which builds Survex's cavern (`ANDROID_NDK_HOME`, or an NDK installed in the SDK
 
 GitHub Actions builds both on every push. The debug APK is attached to each run as
 `cave-survey-debug-apk`.
+
+The benchmarks (a 3,000-leg survey and a 4,000-item sketch) are off by default:
+
+    ./gradlew :core:test --tests '*Benchmarks*' -Dbench=true
+
+`OPTIMIZATION_LOG.md` has what they gave before and after the December 2026 pass, and what is
+known to be slow or risky still.
 
 ## The safety rules
 

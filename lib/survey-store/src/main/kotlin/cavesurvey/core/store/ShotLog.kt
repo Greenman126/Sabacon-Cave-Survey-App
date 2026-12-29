@@ -26,6 +26,7 @@ data class LogReadResult(
 class ShotLog(val file: File) {
     companion object {
         const val HEADER = "# cave-survey shots.log v1"
+        private const val SEEN = "# damaged lines seen:"
     }
 
     fun exists() = file.exists()
@@ -39,15 +40,18 @@ class ShotLog(val file: File) {
     }
 
     /**
-     * Reads every line it can. A damaged line is reported and skipped; the lines around it
-     * are read normally. Never throws for bad content, only for an unreadable file.
+     * Reads every line it can. A damaged line is reported (until [noteDamageSeen] says it has
+     * been) and skipped; the lines around it are read normally. The very same line twice, from
+     * a write that was tried again, counts once and is not damage. Never throws for bad
+     * content, only for an unreadable file.
      */
     fun read(): LogReadResult {
         if (!file.exists()) return LogReadResult(emptyList(), emptyList(), false, 0)
         val bytes = file.readBytes()
         val entries = ArrayList<LogEntry>()
         val damaged = ArrayList<DamagedLine>()
-        val seenSeq = HashSet<Long>()
+        val bySeq = HashMap<Long, LogEntry>()
+        val seen = HashSet<Int>()
         var start = 0
         var lineNo = 0
         val endsMidLine = bytes.isNotEmpty() && bytes.last() != '\n'.code.toByte()
@@ -58,7 +62,11 @@ class ShotLog(val file: File) {
             val line = bytes.copyOfRange(start, end)
             start = end + 1
             if (line.isEmpty()) continue
-            if (line[0] == '#'.code.toByte()) continue
+            if (line[0] == '#'.code.toByte()) {
+                val note = String(line, Charsets.UTF_8)
+                if (note.startsWith(SEEN)) note.substring(SEEN.length).trim().split(' ').mapNotNullTo(seen) { it.toIntOrNull() }
+                continue
+            }
             val body = LineCodec.unseal(trimCr(line))
             if (body == null) {
                 damaged += DamagedLine(lineNo, "checksum does not match", preview(line))
@@ -66,16 +74,25 @@ class ShotLog(val file: File) {
             }
             try {
                 val e = LogEntry.parse(body)
-                if (!seenSeq.add(e.seq)) {
-                    damaged += DamagedLine(lineNo, "repeated entry number ${e.seq}", preview(line))
-                    continue
-                }
-                entries += e
+                val first = bySeq.putIfAbsent(e.seq, e)
+                if (first == null) entries += e
+                else if (first != e) damaged += DamagedLine(lineNo, "repeated entry number ${e.seq}", preview(line))
             } catch (ex: FormatException) {
                 damaged += DamagedLine(lineNo, ex.message ?: "unreadable", preview(line))
             }
         }
-        return LogReadResult(entries, damaged, endsMidLine, lineNo)
+        return LogReadResult(entries, damaged.filter { it.lineNumber !in seen }, endsMidLine, lineNo)
+    }
+
+    /**
+     * Adds a comment line naming the damaged lines there are now, so [read] doesn't report them
+     * again. The lines themselves stay in the file. Does nothing when there are none.
+     */
+    fun noteDamageSeen() {
+        val now = read()
+        if (now.damaged.isEmpty() && !now.endsMidLine) return
+        val line = now.damaged.joinToString(" ", "$SEEN ", "\n") { it.lineNumber.toString() }
+        Durable.append(file, ((if (now.endsMidLine) "\n" else "") + line).toByteArray(Charsets.UTF_8))
     }
 
     /** Appends one entry and syncs it to disk, as [appendAll] does for several. */

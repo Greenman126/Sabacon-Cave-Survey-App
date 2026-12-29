@@ -1,11 +1,13 @@
 package cavesurvey.core.durable
 
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /** Edge cases for the two ways the app writes files. */
@@ -42,6 +44,19 @@ class DurableTest {
         assertEquals(1600, lines.size)
         assertTrue(lines.all { Regex("t\\d-\\d+ x{50}").matches(it) }, "a line was cut into by another")
         assertEquals(1600, lines.toSet().size)
+    }
+
+    @Test
+    fun anAppendThatFailsLeavesTheFileAsItWas() {
+        val f = File(dir, "full.log")
+        Durable.append(f, "good line\n".toByteArray())
+        assertFailsWith<IOException> { Durable.append(f, "half a li".toByteArray()) { throw IOException("no space") } }
+        assertEquals("good line\n", f.readText())
+        // When something else was added meanwhile, nothing is cut off.
+        assertFailsWith<IOException> {
+            Durable.append(f, "mine\n".toByteArray()) { Durable.append(f, "theirs\n".toByteArray()); throw IOException("no space") }
+        }
+        assertEquals("good line\nmine\ntheirs\n", f.readText())
     }
 
     @Test

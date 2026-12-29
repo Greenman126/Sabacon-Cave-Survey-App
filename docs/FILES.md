@@ -29,14 +29,21 @@ With SD card backup on, a copy of each survey folder (without `backups/`) is kep
   (`inc` negative for down), and for instrument readings `src` (which device), `idx` (its
   shot number, used to skip readings sent twice), `roll`, `dip` and `raw` (packet bytes).
 - `edit`, `delete` and `restore` point at a reading by its number with `shot=`. An empty
-  value in an edit clears that field.
+  value in an edit clears that field. An edit with `idx=` (and `roll=`, `raw=`) completes a
+  reading that was cut off part way when the instrument's link dropped; it only applies to a
+  reading that has no `idx` yet, and older builds leave the reading as it was.
 - `lrud` is a passage size typed in for a station: `station=A3 l=4.2 r= u=7 d=1.5`, in the
   survey's unit. The newest one for a station replaces any before it. An empty side was not
   typed, so the app estimates it from the station's splays; all four empty puts the station
   back to splays alone. Builds older than this one read an `lrud` line as damaged and skip it.
 - Spaces, `%`, `=` and line breaks inside values are written as `%20`, `%25`, `%3D` and so on.
 - `crc=` is the CRC-32 of everything before ` crc=`. A line that fails it is skipped with
-  a warning and the rest of the file is read normally. Nothing is ever deleted from the file.
+  a warning and the rest of the file is read normally. No reading is ever deleted from the
+  file; only a write that failed (a full disk) is taken back, and tried again whole. The very
+  same line twice counts once.
+- Lines starting with `#` are notes. `# damaged lines seen: 12` is added when the recovery
+  screen has shown line 12 as damaged and you tapped Continue, so it isn't shown again. New
+  damage still is.
 
 The current shot list is worked out by reading the file from the top. Entry numbers are
 never reused, even after damage.

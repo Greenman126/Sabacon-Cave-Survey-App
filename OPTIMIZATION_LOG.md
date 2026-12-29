@@ -390,6 +390,59 @@ code does, not a tablet's frame rate:
   Phase 3 and broke later saves the same way. It is refused now, with two more test cases.
 - `InstrumentController.clearFound`, listed as removed in Phase 3, was still there. It is gone.
 
-All 395 library tests pass. New: BatchAndSvxTest (edits made together, survey.svx always ends up
+394 library tests pass (the 395th is the benchmark, off by default). New: BatchAndSvxTest (edits made together, survey.svx always ends up
 the newest, a reading saved while it is being written), IsForCacheTest, the slow answers for
 next names, numbers, times and rounding of sketch items.
+
+## Phase 5: review of the whole change
+
+Read `git diff 39c9e70..` line by line as a reviewer. No debug output, disabled tests or loosened
+assertions were left. The review and the open notes from Phase 1 gave five more bugs, each
+shown by a test that failed before its fix:
+
+| Bug | Fix | Test |
+|---|---|---|
+| An instrument that sends a shot again while its first copy is still only in memory (the disk refused it) was told the shot is safe. If the app stopped then, the shot was gone from both. | The app tries the disk again first, and answers "already had" only for what is on disk. | UnsavedAndDamagedTest.aReadingSentAgainWhileItIsStillUnsavedIsNotAcknowledged |
+| A write that failed part way (a full disk) left half a line behind, or the same line twice once it was tried again. Both were then reported as damage for good. | A failed append takes back what it wrote. The very same line twice counts once. | DurableTest.anAppendThatFailsLeavesTheFileAsItWas, UnsavedAndDamagedTest.theSameLineTwiceIsNotDamage |
+| One line torn by a power cut opened the recovery screen at every start, for ever. | Continue on that screen adds a note to the log naming the lines already shown. The lines stay, and new damage is still shown. | UnsavedAndDamagedTest.damageAlreadyShownIsNotReportedAgainButNewDamageIs |
+| A BRIC4 shot number far beyond the last one (a bad packet, a reset) made the app list every number between, up to 4 billion, until it ran out of memory. | A jump of more than 2,000 is reported, not listed. | Bric4DriverTest.aWildJumpInShotNumbersIsReportedNotListed |
+| Stats showed 99.96 m as "100.0 m" and 9.97% as "10.0%" next to whole numbers. | The rounded value decides. | SurveyStatsTest.formatting |
+
+Looked at and left:
+- The Bluetooth search's receiver is registered as exported. Android's own advice for Bluetooth
+  broadcasts, which come from a separate system app; no other app may send that broadcast.
+- CSV cells that start with a tab keep it: spreadsheets show them as text.
+
+Docs brought up to date: `docs/FILES.md` (edits that complete a cut-off reading, notes in the
+log, writes taken back), `docs/INSTRUMENTS.md` (how backsights are named, what has met a real
+BRIC4), `README.md` (benchmarks, instrument status).
+
+## Summary
+
+**Bugs fixed: 20.** 11 found by the Phase 2 tests, 3 in the Android app found by reading it,
+1 in Phase 4 (NaN in a sketch tie), 5 in Phase 5. The ones that could have cost data or given a
+wrong survey: backsights saved as new stations; a shot acknowledged before it was on disk; a
+half-received shot never completed; numbers that aren't numbers stopping every later save of
+a sketch or of survey.svx; the 50th sketch change vanishing from the screen.
+
+**Tests: 339 to 399** in the libraries, 60 new. Four libraries that had none now have their own.
+
+**Speed** (desktop, 3,000-leg survey, 4,000-item sketch): the longest wait for the shot list while
+saving 591 to 4 ms; sketch follows a loop closure 247 to 15 ms; sketch PDF 464 to 148 ms; opening a
+sketch snapshot 218 to 57 ms; drawing a turning 3D frame 21.7 to 5.4 ms; most exports about a
+third quicker and with half the memory. Every exported file is byte for byte what it was.
+
+**Still risky, for a look by a person:**
+
+1. The Bluetooth LE changes (waiting for Android's write callback on Android 12 and older,
+   trying a busy write again on 13 and later, the MTU time limit) have run only against
+   simulated instruments. Try a BRIC4 connection, a dropped link and Get missed on a real tablet.
+2. Backsights taken with an instrument are now named back along their leg. The window is tight
+   (2 degrees, 3% of length), but a real leg that turns exactly back on the last one, to the same
+   length, would be named as its backsight. Older surveys keep the names they have.
+3. The BRIC4 asks its memory for everything since the last saved shot. Shots taken meanwhile
+   with another app come in too.
+4. SD card backup writes the whole of a changed file each time, so a long survey writes its
+   whole `shots.log` again every few seconds while shooting. It is right, but hard on a slow card.
+5. DistoX, Cavway and SAP drivers have not met a real instrument.
+6. `SketchScreen.kt` and `PlotScreen.kt` are still long files that do several jobs each.

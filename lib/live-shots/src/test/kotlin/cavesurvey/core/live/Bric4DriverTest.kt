@@ -7,7 +7,9 @@ import cavesurvey.core.store.SurveyFolder
 import cavesurvey.core.SurveyInfo
 import java.io.File
 import java.nio.file.Files
+import java.time.Duration
 import java.time.LocalDate
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -222,6 +224,17 @@ class Bric4DriverTest {
         shoot()
         loop.advance(10_000)
         assertTrue(notices.any { it.startsWith("BRIC4 shot 3 didn't arrive") }, notices.toString())
+    }
+
+    @Test
+    fun aWildJumpInShotNumbersIsReportedNotListed() {
+        connect()
+        shoot()
+        sim.memory += sim.memory.last().copy(index = 4_000_000_000L)
+        assertTimeoutPreemptively(Duration.ofSeconds(20)) { shoot() }
+        assertEquals(2, survey.shots.size)
+        loop.advance(10_000)
+        assertTrue(notices.any { "jumped from 1 to 4000000001" in it }, notices.toString().take(300))
     }
 
     @Test

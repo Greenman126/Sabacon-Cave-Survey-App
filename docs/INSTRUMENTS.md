@@ -155,8 +155,14 @@ Grads are converted the same way. The `raw` packets keep the instrument's own va
 Every reading is saved first, as a splay from the current station. When three normal shots in
 a row agree (their vectors differ by under 5% of their length), the third
 is saved as the next leg and the two before it get the same to-station, each as an edit line
-in `shots.log`. Scan shots are always splays. Stations follow the shot list's "Next leg"
-(the last leg's to-station, then the next number).
+(both in one write) in `shots.log`. Scan shots are always splays. Stations follow the shot
+list's "Next leg" (the last leg's to-station, then the next number).
+
+Three agreeing shots back along the leg just taken are its backsight, and are named that way:
+3 to 2 after 2 to 3. All three have to reverse that leg closely (within 2° and 3% of its
+length, or 10 cm on a short leg), so a real leg that only roughly turns back is still a new
+one. When the instrument itself marks the shot as a backsight (the Cavway can), the loose
+window below is enough. The next leg then starts from where the surveyor stands, station 3.
 
 If the app stops between saving the third shot and naming the earlier two, all three readings
 are still in the log; the earlier two just stay splays until renamed.
@@ -164,8 +170,9 @@ are still in the log; the earlier two just stay splays until renamed.
 Backsights are marked on the shot list. A leg shot is a backsight when it is taken from an
 earlier leg's to-station and either names that leg's from-station (3 to 2 after 2 to 3), or
 points back along it within a loose window: length within 10% (or 30 cm), azimuth turned round
-and inclination with the sign flipped within 15°. The second case is needed because a BRIC4
-backsight is named as the next leg forward (3 to 4 rather than 3 to 2). A backsight that agrees
+and inclination with the sign flipped within 15°. The second case is for surveys made before
+backsights were named back along their leg (they say 3 to 4 rather than 3 to 2), and for
+backsights too far off to be named as one. A backsight that agrees
 with its foresight (the mean of that leg's shots) within 2° on azimuth and on inclination, as
 BCRA grade 5 asks, gets a quiet blue row; one further off gets a red row. Length is not judged.
 When both are steeper than 75° only inclination is judged. Splays are never marked. See
@@ -191,7 +198,8 @@ indication before the app sees it. So the BRIC4's own memory is the safety net:
    20 saved shot numbers have a gap, it asks from before the gap instead, which brings back a
    shot lost just before the app stopped.
 3. When the shot numbers jump while connected, it asks from before the gap. If the memory
-   doesn't fill it either, the screen names the missing numbers.
+   doesn't fill it either, the screen names the missing numbers. A jump of more than 2,000 is
+   not taken for lost shots: the screen says the numbering jumped.
 4. A reading sent twice is stored once, recognised by instrument and shot number (`src` and
    `idx` in `shots.log`).
 5. The catch-up is skipped when the BRIC4 has been used for another survey since, so
@@ -207,7 +215,8 @@ Known limits:
   shots, so it isn't fetched. It is still in the BRIC4's memory.
 - A measurement whose metadata packet is lost is stored without a shot number. When the
   catch-up brings it back with its number, it is recognised by its identical first packet
-  (date, length and angles) and not stored twice. `Bric4FuzzTest` cuts the link at random
+  (date, length and angles) and not stored twice: an edit gives the stored one its number and
+  roll. `Bric4FuzzTest` cuts the link at random
   points, including between a shot's two packets, and checks every shot is stored once.
 
 ## Permissions and Android versions
@@ -238,9 +247,9 @@ None of the new drivers has met a real instrument. Worth checking:
 
 ## To try with a real BRIC4
 
-None of this has met a real BRIC4 yet. Worth checking:
+On 27 December 2026 a real BRIC4 paired and its shots came in. Still worth checking:
 
-- It is found by name (`BRIC4_` and its number) and connects on the Tab Active2 and a newer phone.
+- It connects on the Tab Active2 and on a newer phone.
 - Shot and Scan from the app take measurements; the BRIC4's own button works too.
 - Three shots from the same spot make a leg; scans become splays.
 - Writing a time to 58d4 does make it resend memory. Switch the BRIC4 off mid-survey, take
