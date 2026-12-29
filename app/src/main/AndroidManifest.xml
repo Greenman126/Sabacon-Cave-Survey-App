@@ -31,6 +31,12 @@
         tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <!-- Shots with the screen off: the link to the instrument kept going under a notification.
+         POST_NOTIFICATIONS only decides whether that notification is seen. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A buzz when a shot is saved. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
@@ -52,6 +58,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".instrument.InstrumentService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
         <!-- Hands exported survey files to other apps through Android's share sheet. -->
         <provider
             android:name="androidx.core.content.FileProvider"

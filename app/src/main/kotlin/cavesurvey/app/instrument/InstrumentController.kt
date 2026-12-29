@@ -22,6 +22,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import cavesurvey.app.fmt
+import cavesurvey.core.Lengths
+import cavesurvey.core.Shot
 import cavesurvey.core.store.SurveyFolder
 import cavesurvey.core.instrument.Command
 import cavesurvey.core.instrument.ExecutorLoop
@@ -82,11 +85,43 @@ class InstrumentController(
 
     var asker: BluetoothAsker? = null
 
+    private val prefs = context.getSharedPreferences("instruments", Context.MODE_PRIVATE)
+
+    /**
+     * Whether the link goes on with the screen off or another app in front ([InstrumentService]).
+     * It keeps the processor awake while an instrument is connected, so it can be switched off to save the battery.
+     */
+    var screenOff by mutableStateOf(prefs.getBoolean("screen_off", true))
+        private set
+
+    fun switchScreenOff(on: Boolean) {
+        screenOff = on
+        prefs.edit().putBoolean("screen_off", on).apply()
+        noteLink()
+    }
+
+    /** The last shot in words, for the notification. */
+    private var lastShot: String? = null
+    private var noted: LinkNote? = null
+
+    /** What the notification says now, or null when nothing is linked or it is switched off. */
+    val linkNote: LinkNote? get() =
+        if (!screenOff || driver == null) null else LinkNote.of(state, currentSurvey()?.info?.name ?: "", lastShot)
+
+    /** Starts, updates or ends the notification that keeps the link going, when what it says has changed. */
+    private fun noteLink() {
+        val now = linkNote
+        if (now == noted) return
+        // Android 14 starts such a service only with the Nearby devices permission, which the practice instrument doesn't ask for.
+        val may = Build.VERSION.SDK_INT < 34 || missingPermissions().isEmpty()
+        if (now == null) InstrumentService.stop(context) else if (may) InstrumentService.show(context)
+        noted = now
+    }
+
     /** The buzz and sound for a saved shot. */
     val alert = ShotAlert(context)
 
     private val main = Handler(Looper.getMainLooper())
-    private val prefs = context.getSharedPreferences("instruments", Context.MODE_PRIVATE)
     private val ledger = InstrumentLedger(File(context.filesDir, "instrument-ledger.txt"))
     private var loop: ExecutorLoop? = null
     /** The open link: a [GattLink] for BLE instruments, an [AndroidRfcommLink] for the DistoX. */
@@ -288,9 +323,10 @@ class InstrumentController(
             onRecorded = { r ->
                 // The reading has been dealt with by now, so nothing here can lose it.
                 ShotCue.of(r)?.let { alert.tell(it) }
+                r.shot?.let { s -> val said = shotInWords(s, r.madeLeg, survey.info.lengthUnit); main.post { lastShot = said; noteLink() } }
                 onRecorded(r)
             },
-            stateChanged = { s -> main.post { if (link === l) state = s } },
+            stateChanged = { s -> main.post { if (link === l) { state = s; noteLink() } } },
             notice = { t -> main.post { onNotice(t) } },
             ledger = ledger)
         val d: InstrumentDriver = when (l) {
@@ -302,6 +338,9 @@ class InstrumentController(
         link = l
         driver = d
         state = LinkState.Connecting(f.name)
+        lastShot = null
+        askToNotify()
+        noteLink()
         prefs.edit().putString("name", f.name).putString("address", f.address).putBoolean("simulated", f.simulated)
             .putString("kind", if (device == null) "BRIC4" else kind.label).putBoolean("classic", classic).apply()
         d.connect()
@@ -316,8 +355,35 @@ class InstrumentController(
         link = null
         loop = null
         state = LinkState.Off
+        noteLink()
         // Let the driver finish on its thread, then free the link's thread.
         lp?.post { (l as? AndroidBleLink)?.dispose(); (l as? AndroidRfcommLink)?.dispose(); lp.shutdown() }
+    }
+
+    /** Android 13 and later show the notification only if allowed to. Asked once; the link goes on either way. */
+    private fun askToNotify() {
+        if (Build.VERSION.SDK_INT < 33 || !screenOff || prefs.getBoolean("asked_notify", false)) return
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val ask = asker ?: return
+        prefs.edit().putBoolean("asked_notify", true).apply()
+        ask.askPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) { noted = null; noteLink() }
+    }
+
+    /** Whether the practice BRIC4 is the one connected. */
+    val practising: Boolean get() = link === simulator && state is LinkState.Connected
+
+    /**
+     * The practice BRIC4 takes a leg by itself in [PRACTICE_WAIT_MS], as if someone across the passage did: time to
+     * turn the screen off, or open another app, and wait for the buzz.
+     */
+    fun practiceLeg() {
+        val lp = loop ?: return
+        if (!practising) return
+        val aim = Triple(kotlin.random.Random.nextDouble(3.0, 14.0), kotlin.random.Random.nextDouble(0.0, 360.0), kotlin.random.Random.nextDouble(-25.0, 15.0))
+        for (i in 0 until LiveShots.LEG_SHOTS) lp.postDelayed(PRACTICE_WAIT_MS + i * 1500L) {
+            simulator.aim = aim
+            if (simulator.isOpen) simulator.takeShot()
+        }
     }
 
     fun send(c: Command) {
@@ -335,5 +401,12 @@ class InstrumentController(
 
     companion object {
         const val SEARCH_MS = 15_000L
+        const val PRACTICE_WAIT_MS = 8_000L
+
+        /** "3 → 4 saved, 21.42 ft, 131.2°, −4.5°", or "Splay from 4 saved, …". */
+        fun shotInWords(s: Shot, leg: Pair<String, String>?, unit: String): String {
+            val what = if (leg != null) "${leg.first} → ${leg.second}" else "Shot from ${s.from ?: "?"}"
+            return "$what ${if (s.unsaved) "not saved yet" else "saved"}, ${fmt(s.distance, 2)} ${Lengths.short(unit)}, ${fmt(s.azimuth, 1)}°, ${fmt(s.clino, 1).replace('-', '−')}°"
+        }
     }
 }

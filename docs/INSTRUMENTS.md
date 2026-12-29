@@ -53,6 +53,21 @@ since Android drops an ordinary one from an app that isn't on the screen; the so
 Code: `ShotCue` in `lib/live-shots`, `ShotAlert` in the app. It runs on its own thread after the save,
 so it can't hold up or lose a shot. How well it is felt through a case and gloves needs a real try.
 
+## With the screen off
+
+While an instrument is linked the app shows a quiet notification with the last shot on it, and Android
+then leaves it running with the screen off or another app in front (`InstrumentService`, a foreground service of the
+connected device kind). It keeps the processor awake while the instrument is connected, and for 20
+minutes after it goes out of range, so a shot reaches the disk and the link is tried again. That uses
+some battery: how much has to be measured on a real tablet. **Go on with the screen off** on the instrument
+sheet switches it off. The service saves nothing itself; the driver and the survey work as they do without it.
+
+If the app's window is swiped away while an instrument is linked, opening it again comes back to the
+open survey. Starting over would open its files a second time while shots still go into the first.
+
+To try it without an instrument, connect the Practice BRIC4 and press **Practice leg in 8 seconds**,
+then turn the screen off and wait for the buzz.
+
 ## The BRIC4 protocol
 
 The app's own code (`Bric4Protocol.kt`), written from the BRIC4's wire format below. The
