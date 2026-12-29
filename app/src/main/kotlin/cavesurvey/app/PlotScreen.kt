@@ -320,6 +320,7 @@ fun PlotScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize().testTag(PLOT_TAG)) {
         val wide = maxWidth >= 720.dp
+        val room = maxWidth * 0.68f
         Column(Modifier.fillMaxSize()) {
             val toggles: @Composable (Modifier) -> Unit = { m ->
                 ViewToggles(view, { view = it; selected = null }, showSplays, { showSplays = it }, showLabels, { showLabels = it }, byDepth, model::toggleDepthColours, m)
@@ -337,7 +338,8 @@ fun PlotScreen(
                 }
                 if (wide) {
                     Spacer(Modifier.size(8.dp))
-                    toggles(Modifier)
+                    // With very large letters the buttons slide along rather than push the name out.
+                    toggles(Modifier.widthIn(max = room).horizontalScroll(rememberScrollState()))
                 }
             }
             if (frame == PlotFrame.PANE) toggles(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp))
@@ -768,6 +770,8 @@ private fun InfoPanel(plot: PlotData, view: PlotView, selected: String?, unit: S
                 "(${fmt(worst.relative * 100, 1)}%)" + if (others > 0) ", and ${plural(others, "other loop")}" else "")
         }
         addAll(layout.notes)
+        // The loop to check says enough at once, and takes the room.
+        if (bad) return@buildList
         if (s == null) add(when (view) {
             PlotView.PLAN -> "Tap a station to see where it is, its passage size and its shots."
             PlotView.PROFILE -> "Extended profile, unrolled left to right."
