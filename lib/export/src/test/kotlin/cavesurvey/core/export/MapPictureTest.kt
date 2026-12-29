@@ -24,7 +24,9 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
+import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -100,9 +102,10 @@ class MapPictureTest {
 
     @Test
     fun withNothingDrawnTheCentrelineIsThePicture() {
-        val s = survey("metres"); val out = SurveyExport.writeAll(s.folder, listOf(ExportFormat.PICTURE), s.info, s.shots, "t",
+        val s = survey("metres"); val out = SurveyExport.writeAll(s.folder, listOf(ExportFormat.PICTURE, ExportFormat.THERION), s.info, s.shots, "t",
             maps = listOf(SketchView.PLAN, SketchView.PROFILE).mapNotNull { SketchDrawing.bare(s.folder, it, s.info, s.shots, null) }, pictures = maker)
-        assertEquals(listOf("Upper Series (north) 2026-12-29 plan.png", "Upper Series (north) 2026-12-29 profile.png"), out.map { it.name })
+        assertEquals(listOf("Upper Series (north) 2026-12-29 plan.png", "Upper Series (north) 2026-12-29 profile.png", "Upper_Series_(north)_2026-12-29_plan.th2",
+            "Upper_Series_(north)_2026-12-29_plan_trace.png", "Upper_Series_(north)_2026-12-29_profile.th2", "Upper_Series_(north)_2026-12-29_profile_trace.png"), out.map { it.name })
         assertTrue(out.all { it.length() > 300 })
         val empty = SurveyFolder.create(File(Files.createTempDirectory("map").toFile(), "E"), s.info)
         assertEquals(null, SketchDrawing.bare(empty.folder, SketchView.PLAN, empty.info, empty.shots, null))
@@ -117,5 +120,49 @@ class MapPictureTest {
             val d = SketchDrawing.bare(s.folder, SketchView.PLAN, s.info, s.shots, null)!!
             for (p in listOf(MapPicture.page(d, s.info, "t"), MapPicture.trace(d))) assertTrue(p.width in 1..4100 && p.height in 1..4100 && max(p.width, p.height) >= 1000, "$far m: ${p.width} by ${p.height}")
         }
+    }
+
+    @Test
+    fun stationsInTheTherionFileLieOnThePictureAndAtTheRightScale() {
+        val s = survey().draw(); val d = plan(s); val p = MapPicture.trace(d)
+        val t = Th2Export.write(p, "x_trace.png", s.info, "9.9")
+        assertTrue("##XTHERION## xth_me_image_insert {0.0 1 1.0} {${p.height}.0 {}} x_trace.png 0 {}\n" in t, t)
+        assertTrue("\nscrap Upper_Series_north-plan-1 -projection plan -scale [" in t, t)
+        val points = Regex("""point (\S+) (\S+) station -name (\S+)""").findAll(t).associate { it.groupValues[3] to P2(it.groupValues[1].toDouble(), it.groupValues[2].toDouble()) }
+        assertEquals(setOf("1", "2", "3", "4", "5"), points.keys)
+        // The scale line gives two places on the drawing and the same two in the cave; every station follows from them.
+        val c = Regex("""-scale \[(.*) m]""").find(t)!!.groupValues[1].split(" ").map { it.toDouble() }
+        val k = (c[6] - c[4]) / (c[2] - c[0])
+        for ((name, at) in d.centreline.stations) {
+            val q = points.getValue(name)
+            assertEquals(at.x, c[4] + (q.x - c[0]) * k, 0.01); assertEquals(-at.y, c[5] + (q.y - c[1]) * k, 0.01)
+            val px = p.toPixel(at); assertTrue(abs(px.x - q.x) < 0.01 && abs(p.height - px.y - q.y) < 0.01)
+        }
+        assertEquals(listOf("4", "A.1", "main_12", "a_b", "_x"), listOf("4", "A.1", "main 12", "a?b", ".x").map { Th2Export.station(it) })
+        assertEquals("[elevation 45.2]", Regex("projection (\\[.*?])").find(Th2Export.write(MapPicture.trace(SketchDrawing(SketchView.PROJECTED, emptyList(), d.centreline, 240, "feet", facing = 45.2)), "x.png", s.info, "t"))!!.groupValues[1])
+    }
+
+    /** Therion itself reads the files, where it is installed: each view fitted to the same survey, with no more than rounding between them. */
+    @Test
+    fun therionReadsThem() {
+        val exe = System.getenv("PATH").split(':').map { File(it, "therion") }.firstOrNull { it.canExecute() } ?: return println("no therion here")
+        val s = survey("metres").draw()
+        val maps = SketchView.entries.mapNotNull { SketchDrawing.bare(s.folder, it, s.info, s.shots, null) }
+        val dir = Files.createTempDirectory("th").toFile()
+        val files = SurveyExport.sketchFiles(ExportFormat.THERION, s.info, maps, "t", maker)
+        for ((name, bytes) in files) File(dir, name).writeBytes(bytes)
+        val th2 = files.map { it.first }.filter { it.endsWith(".th2") }
+        assertEquals(3, th2.size)
+        File(dir, "s.th").writeText("survey s\ncentreline\ndata normal from to tape compass clino\n" + s.shots.filter { it.isLeg }.joinToString("\n") { "${it.from} ${it.to} ${it.distance} ${it.azimuth} ${it.clino}" } +
+            "\nendcentreline\n" + th2.joinToString("\n") { "input \"$it\"" } + "\n" + th2.mapIndexed { i, f -> val id = File(dir, f).readLines().first { it.startsWith("scrap ") }.split(" ")[1]; "map m$i\n $id\nendmap" }.joinToString("\n") + "\nendsurvey\n")
+        File(dir, "thconfig").writeText("source s.th\nexport database -o db.sql\n")
+        val run = ProcessBuilder(exe.path, "-d", "-x").directory(dir).redirectErrorStream(true).start()
+        val out = run.inputStream.bufferedReader().readText(); assertTrue(run.waitFor(60, TimeUnit.SECONDS))
+        assertEquals(0, run.exitValue(), out)
+        assertTrue("error" !in out, out)
+        // How much Therion had to pull each scrap about to fit its own idea of where the stations are.
+        val pulled = Regex("""average distortion: ([\d.]+)%""").findAll(out).map { it.groupValues[1].toDouble() }.toList()
+        assertTrue(pulled.size >= 3 && pulled.all { it < 0.2 }, "$pulled")
+        println("Therion fits them within ${pulled.max()}%")
     }
 }

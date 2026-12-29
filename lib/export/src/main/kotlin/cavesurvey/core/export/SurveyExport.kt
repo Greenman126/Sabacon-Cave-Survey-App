@@ -13,7 +13,7 @@ import cavesurvey.core.formats.WallsExport
 import cavesurvey.core.sheet.SurveySheet
 
 /**
- * The export formats, with the file each one makes. Sketch formats need a drawn sketch, except the ones made as a [picture]:
+ * The export formats, with the file each one makes. Sketch formats need a drawn sketch, except the two made as a [picture]:
  * those show the stations and splays alone when nothing is drawn, and need a [PictureMaker].
  */
 enum class ExportFormat(val label: String, val extension: String, val mimeType: String, val note: String, val sketch: Boolean = false, val picture: Boolean = false) {
@@ -25,6 +25,7 @@ enum class ExportFormat(val label: String, val extension: String, val mimeType: 
     SKETCH_PDF("Sketches (PDF)", "pdf", "application/pdf", "Plan and profile on letter pages at the drawing scale, with grid and scale bar", sketch = true),
     SKETCH_SVG("Sketches (SVG)", "svg", "image/svg+xml", "Plan and profile at true scale, for finishing in Inkscape or Illustrator", sketch = true),
     PICTURE("Map picture (PNG)", "png", "image/png", "Each view as a picture to send: name, date, scale bar and north", sketch = true, picture = true),
+    THERION("Therion drawing", "th2", "text/plain", "Stations in place, with the sketch as a picture behind to trace", sketch = true, picture = true),
 }
 
 /** Makes export files from a survey's current shots. */
@@ -40,7 +41,7 @@ object SurveyExport {
         ExportFormat.WALLS -> windows(WallsExport.write(ExportData(info, shots, lruds), appVersion))
         ExportFormat.COMPASS -> windows(CompassExport.write(ExportData(info, shots, lruds), appVersion))
         ExportFormat.SHEET -> SurveySheet.write(ExportData(info, shots, lruds), appVersion)
-        ExportFormat.SKETCH_PDF, ExportFormat.SKETCH_SVG, ExportFormat.PICTURE -> throw IllegalArgumentException("sketch formats are made by sketchFiles")
+        ExportFormat.SKETCH_PDF, ExportFormat.SKETCH_SVG, ExportFormat.PICTURE, ExportFormat.THERION -> throw IllegalArgumentException("sketch formats are made by sketchFiles")
     }
 
     /**
@@ -54,6 +55,13 @@ object SurveyExport {
         if (format.picture && pictures == null) throw IllegalArgumentException("$format needs something to draw with")
         return when (format) {
             ExportFormat.PICTURE -> sketches.map { fileName(format, info, word(it)) to pictures!!.png(MapPicture.page(it, info, appVersion)) }
+            // No spaces in these names: Therion's own programs trip over them.
+            ExportFormat.THERION -> sketches.flatMap {
+                val name = fileName(format, info, word(it)).replace(' ', '_')
+                val behind = name.removeSuffix(".th2") + "_trace.png"
+                val picture = MapPicture.trace(it)
+                listOf(name to Th2Export.write(picture, behind, info, appVersion).toByteArray(Charsets.UTF_8), behind to pictures!!.png(picture))
+            }
             ExportFormat.SKETCH_PDF -> listOf(fileName(format, info, "sketches") to SketchPdf.write(sketches, info, appVersion))
             ExportFormat.SKETCH_SVG -> sketches.map {
                 fileName(format, info, word(it)) to SketchSvgExport.write(it, info, appVersion).toByteArray(Charsets.UTF_8)
