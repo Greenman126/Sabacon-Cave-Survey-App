@@ -88,7 +88,7 @@ The tests that keep it so:
 - `LookFitTest`: every screen of every look in eight windows from 360 x 640 to 1920 x 1080 dp, with long
   names, with text at 1.6 times, and every form, also with the keyboard up. Nothing may be off the
   edge, cut off, broken inside a word, overlapping or too small to tap.
-- `LookUseTest`: each look used by tapping: every screen reached and left, a shot typed in, a window
-  resized in the middle of a sketch.
+- `LookUseTest`: each look used by tapping and by the keyboard alone: every screen reached and left, a
+  shot typed in, a window resized in the middle of a sketch.
 - `LookColourTest`: the contrast of every pair of colours; no blue in Night; ink on paper.
 - `ShortcutTest`: the keys.

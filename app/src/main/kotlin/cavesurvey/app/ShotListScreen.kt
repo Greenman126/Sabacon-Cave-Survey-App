@@ -157,6 +157,7 @@ fun ShotListScreen(model: AppModel) {
     val facts = v.facts
     val next = facts.next
     val dialogs = remember { ShotDialogs() }
+    OnShortcut { if (it == Shortcut.NEW_SHOT) { dialogs.adding = true; true } else false }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 720.dp

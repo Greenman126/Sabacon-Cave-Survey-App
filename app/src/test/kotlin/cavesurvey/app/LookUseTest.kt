@@ -44,6 +44,9 @@ class LookUseTest {
     @Test fun aShotCanBeTypedInOnAPhone() { val walk = open(); for (l in Looks.all) walk.aShotCanBeTypedIn(l, 411, 891) }
     @Test fun aShotCanBeTypedInOnALargeScreen() { val walk = open(); for (l in Looks.all) walk.aShotCanBeTypedIn(l, 1280, 800) }
 
+    @Test fun theKeyboardWorksOnAPhone() { val walk = open(); for (l in Looks.all) walk.theKeyboardWorks(l, 411, 891) }
+    @Test fun theKeyboardWorksOnALargeScreen() { val walk = open(); for (l in Looks.all) walk.theKeyboardWorks(l, 1600, 900) }
+
     /** A window dragged narrower and wider again, or a tablet turned: the screen and the sketch stay as they were. */
     @Test
     fun aChangedWindowKeepsTheSketch() {

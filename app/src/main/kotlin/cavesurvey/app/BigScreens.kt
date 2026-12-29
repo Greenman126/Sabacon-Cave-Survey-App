@@ -73,7 +73,7 @@ fun BigShotScreen(model: AppModel) {
                         SurvexStrip(model)
                         // Where that shot went. A tap anywhere on it opens the plot itself.
                         if (!low && v.shots.isNotEmpty()) Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(Field.corner)).background(Field.background)) {
-                            PlotScreen(model, method = survexLayout(model), frame = PlotFrame.GLANCE)
+                            PlotScreen(model, method = survexLayout(model), frame = PlotFrame.GLANCE, keys = false)
                             Box(Modifier.fillMaxSize().clickable(onClickLabel = "Open the plot") { model.openPlot() })
                         }
                     }

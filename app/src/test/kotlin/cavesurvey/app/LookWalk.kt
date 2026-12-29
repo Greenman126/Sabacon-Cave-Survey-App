@@ -72,4 +72,18 @@ class LookWalk(
         // The newest shot is on the screen in every look: in the list, or read back in large numbers.
         waitFor("${look.id} doesn't show the new shot") { shown("271.0") }
     }
+
+    /** The number keys go from screen to screen, and the sketch answers its own keys. */
+    fun theKeyboardWorks(look: Look, w: Int, h: Int) {
+        checks.show(LookCase(look, "walk", w, h, "shots"))
+        fun key(k: Shortcut): Boolean { var used = false; compose.runOnIdle { used = Shortcuts.send(k) }; settle(); return used }
+        for ((k, screen) in listOf(Shortcut.PLOT to Screen.Plot, Shortcut.SKETCH to Screen.Sketch, Shortcut.STATS to Screen.SurveyStats, Shortcut.SHOTS to Screen.Shots)) {
+            assertTrue("${look.id}: $k", key(k)); assertEquals("${look.id}: $k", screen, model.screen)
+        }
+        key(Shortcut.SKETCH)
+        for (k in listOf(Shortcut.ERASE, Shortcut.SELECT, Shortcut.MOVE, Shortcut.ZOOM_IN, Shortcut.ZOOM_OUT, Shortcut.FIT, Shortcut.UNDO, Shortcut.REDO, Shortcut.DRAW)) assertTrue("${look.id}: $k", key(k))
+        key(Shortcut.PLOT); assertTrue("${look.id}: zoom the plot", key(Shortcut.ZOOM_IN))
+        assertTrue("${look.id}: the sketch's keys end with it", !key(Shortcut.ERASE))
+        key(Shortcut.SHOTS); assertTrue(key(Shortcut.NEW_SHOT)); assertTrue("${look.id}: N opens the form", shown("Type a shot in"))
+    }
 }

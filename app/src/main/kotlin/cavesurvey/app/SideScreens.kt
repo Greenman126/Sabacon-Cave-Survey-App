@@ -100,7 +100,7 @@ fun SideShell(model: AppModel) {
                         // plot from the other side: the profile while the plan is drawn.
                         when (screen) {
                             Screen.Sketch -> key(model.sketchView) {
-                                PlotScreen(model, method = survexLayout(model), frame = PlotFrame.PANE,
+                                PlotScreen(model, method = survexLayout(model), frame = PlotFrame.PANE, keys = false,
                                     initialView = if (model.sketchView == SketchView.PLAN) PlotView.PROFILE else PlotView.PLAN)
                             }
                             Screen.SurveyStats -> MainPane(model, Screen.Plot)

@@ -200,6 +200,8 @@ fun PlotScreen(
     frame: PlotFrame = PlotFrame.SCREEN,
     /** With [PlotFrame.MAP], the room other things floating over the plot take at each edge. */
     clear: PaddingValues = PaddingValues(0.dp),
+    /** Whether it answers the zoom keys; not when it only stands beside the drawing being worked on. */
+    keys: Boolean = true,
 ) {
     val survey = model.survey ?: return
     // Keyed on the shots themselves, so typing an LRUD doesn't redraw the plot or move the view.
@@ -314,7 +316,7 @@ fun PlotScreen(
                     failure != null -> Message("The plot could not be drawn (${failure.message}). Your shots are not affected.")
                     drawing == null || drawing.names.isEmpty() ->
                         Message("No shots to draw yet. Add a leg on the shot list and it shows here.")
-                    else -> PlotCanvas(drawing, view, showSplays, showLabels, selected, { selected = it }, unit, clear, frame,
+                    else -> PlotCanvas(drawing, view, showSplays, showLabels, selected, { selected = it }, unit, clear, frame, keys,
                         onTurn = { dx, dy ->
                             spin = false
                             turnFacing = normalizeBearing((turnFacing ?: shownFacing) + dx)
@@ -407,6 +409,7 @@ private fun PlotCanvas(
     unit: String,
     clear: PaddingValues,
     frame: PlotFrame,
+    keys: Boolean,
     /** Called as one finger drags the 3D view: degrees to turn the bearing and the tilt by. */
     onTurn: (Double, Double) -> Unit,
     info: @Composable () -> Unit,
@@ -480,7 +483,7 @@ private fun PlotCanvas(
 
     LaunchedEffect(drawing.fitKey ?: drawing) { userMoved = false; fit() }
     LaunchedEffect(clear) { autoFit() }
-    OnShortcut { key ->
+    if (keys) OnShortcut { key ->
         val centre = Offset(canvasSize.width / 2f, canvasSize.height / 2f)
         when (key) {
             Shortcut.ZOOM_IN -> { userMoved = true; zoomBy(1.6f, centre); true }
