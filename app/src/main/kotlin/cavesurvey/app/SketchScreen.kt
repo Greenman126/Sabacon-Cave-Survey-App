@@ -678,7 +678,7 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
                         if (multi) { session.penUp(); eraserAt = null; return@awaitEachGesture }
                         when (mode) {
                             SketchMode.DRAW -> {
-                                finishStroke(session, ui, pts, moved, snapTol, hookReach = (HOOK_DP.dp.toPx() / scale).toDouble())
+                                finishStroke(session, ui, pts, moved, snapTol, hookReach = (HOOK_DP.dp.toPx() / scale).toDouble(), dp = (1.dp.toPx() / scale).toDouble())
                                 stroke = emptyList()
                                 session.penUp()
                             }
@@ -984,7 +984,7 @@ private fun DrawScope.drawErasePoints(items: List<SketchItem>, erased: Map<Long,
 private const val HOOK_DP = 3
 
 /** Turns a finished stroke into a new item with the chosen tool, preset and weight. */
-private fun finishStroke(session: SketchSession, ui: SketchUi, pts: List<P2>, moved: Boolean, snapTol: Double, hookReach: Double) {
+private fun finishStroke(session: SketchSession, ui: SketchUi, pts: List<P2>, moved: Boolean, snapTol: Double, hookReach: Double, dp: Double) {
     val lib = session.library
     val slot = ui.slot
     val preset = ui.toolbar.presets.getOrNull(ui.preset) ?: return
@@ -1002,7 +1002,7 @@ private fun finishStroke(session: SketchSession, ui: SketchUi, pts: List<P2>, mo
             val sym = lib.line(slot.thName)
             val style = if (sym?.straight == true) LineStyle.STRAIGHT else preset.style
             val closed = sym?.closed == true
-            val nodes = StrokeFilter.apply(pts, style, closed, hookReach) ?: return
+            val nodes = StrokeFilter.apply(pts, style, closed, hookReach, dp) ?: return
             val line = LineItem(0, slot.thName, ink, nodes, closed = closed)
             // Line continuation: started (or ended) near another line's end, it joins that line,
             // while the join switch is on for this symbol. Closed and always-straight symbols never join.
@@ -1020,7 +1020,7 @@ private fun finishStroke(session: SketchSession, ui: SketchUi, pts: List<P2>, mo
             if (sym?.closeHorizontal == true && session.view.isProfile && kotlin.math.abs(raw.last().y - raw.first().y) < 0.5) {
                 raw = raw.dropLast(1) + P2(raw.last().x, raw.first().y)
             }
-            val nodes = StrokeFilter.applyArea(raw, preset.style) ?: return
+            val nodes = StrokeFilter.applyArea(raw, preset.style, dp) ?: return
             session.add(AreaItem(0, slot.thName, ink, nodes))
         }
     }

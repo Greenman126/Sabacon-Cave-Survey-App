@@ -48,6 +48,8 @@ fun SideShell(model: AppModel) {
     val v = rememberShotView(model, survey)
     val dialogs = remember { ShotDialogs() }
     var listOpen by rememberSaveable { mutableStateOf(true) }
+    // Beside a sketch the list starts shut until the screen is wide: on a tablet the drawing needs the room.
+    var listBySketch by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val screen = model.screen
     BackHandler { if (screen == Screen.Shots) model.closeSurvey() else model.goToShots() }
     OnShortcut { if (it == Shortcut.NEW_SHOT) { dialogs.adding = true; true } else false }
@@ -57,10 +59,17 @@ fun SideShell(model: AppModel) {
         val rail = width >= RAIL
         val two = width >= TWO_PANES
         val three = width >= THREE_PANES
+        val showList = when (screen) {
+            Screen.Shots -> true
+            Screen.Sketch -> listBySketch ?: (width >= 1100.dp)
+            else -> listOpen
+        }
         val go: @Composable (Modifier, Dp) -> Unit = { m, height ->
             // With the list always there, its button shows and hides it, to give the drawing the room.
-            NamedTool(ShotListIcons.shots, "Shots", { if (two && screen != Screen.Shots) listOpen = !listOpen else model.goToShots() }, m,
-                on = if (two && screen != Screen.Shots) listOpen else screen == Screen.Shots, plain = true, height = height)
+            NamedTool(ShotListIcons.shots, "Shots", {
+                if (!two || screen == Screen.Shots) model.goToShots()
+                else if (screen == Screen.Sketch) listBySketch = !showList else listOpen = !showList
+            }, m, on = if (two) showList else screen == Screen.Shots, plain = true, height = height)
             NamedTool(ShotListIcons.lineplot, "Plot", { model.openPlot() }, m, on = screen == Screen.Plot, plain = true, height = height)
             NamedTool(ShotListIcons.sketch, "Sketch", { model.openSketch() }, m, on = screen == Screen.Sketch, plain = true, height = height)
             NamedTool(ShotListIcons.stats, "Stats", { model.openSurveyStats() }, m, on = screen == Screen.SurveyStats, plain = true, height = height)
@@ -79,7 +88,7 @@ fun SideShell(model: AppModel) {
                 if (screen == Screen.Shots) ShotsPane(model, v, dialogs, back = false) else MainPane(model, screen)
             } else {
                 val listWidth = when { three -> 440.dp; width >= 1100.dp -> 420.dp; else -> 360.dp }
-                if (listOpen || screen == Screen.Shots) {
+                if (showList) {
                     Box(Modifier.width(listWidth).fillMaxHeight()) { ShotsPane(model, v, dialogs, back = false) }
                     VerticalLine()
                 }

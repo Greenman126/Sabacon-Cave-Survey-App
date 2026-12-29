@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.round
 import kotlin.math.sin
 import cavesurvey.core.geom.P2
@@ -75,12 +76,27 @@ object StrokeFilter {
     /** Simplified: points closer than this to the simpler line are left out. */
     const val SIMPLIFY_M = 0.1
 
+    /*
+     * The same limits in screen dp, for a stroke whose zoom is known. A hand shakes by about as many dp
+     * at any zoom, so a limit in metres is too tight zoomed out (every shake was kept, as three or
+     * four times the points) and too loose zoomed in (lines moved up to 5 dp from the pen).
+     * SmoothAtAnyZoomTest compares the two; OPTIMIZATION_LOG.md has the other ways tried.
+     */
+    /** Smooth: how far from the softened stroke the curves may stray. */
+    const val SMOOTH_TOLERANCE_DP = 1.0
+    /** Smooth: shakes shorter than about this are averaged away between corners. */
+    const val SOFTEN_DP = 3.0
+    const val CORNER_SPAN_DP = 8.0
+    const val SIMPLIFY_DP = 2.6
+
     /**
      * Returns null when the stroke is too short to keep. [hookReach] is how far, in page metres,
      * from either end a hook may reach: the screen passes a few dp, so a line always starts
-     * where the pen went down, however far apart a preset keeps its points.
+     * where the pen went down, however far apart a preset keeps its points. [dp] is how many page
+     * metres one screen dp was when the stroke was drawn; with it, Smooth and Simplified do the
+     * same to a stroke at any zoom. Without it their limits are the ones in metres.
      */
-    fun apply(raw: List<P2>, style: LineStyle, closed: Boolean = false, hookReach: Double = Double.POSITIVE_INFINITY): List<Node>? {
+    fun apply(raw: List<P2>, style: LineStyle, closed: Boolean = false, hookReach: Double = Double.POSITIVE_INFINITY, dp: Double? = null): List<Node>? {
         val clean = withoutRepeats(raw)
         if (clean.size < 2) return null
         val pts = if (closed) clean else withoutHooks(clean, hookReach)
@@ -89,8 +105,8 @@ object StrokeFilter {
             LineStyle.STRAIGHT -> listOf(Node(pts.first()), Node(pts.last()))
             LineStyle.SNAP_22, LineStyle.SNAP_45, LineStyle.SNAP_90 ->
                 listOf(Node(pts.first()), Node(snapEnd(pts.first(), pts.last(), style.snapDegrees)))
-            LineStyle.SIMPLIFIED -> simplify(pts, SIMPLIFY_M).map { Node(it) }
-            LineStyle.SMOOTH -> smooth(pts)
+            LineStyle.SIMPLIFIED -> simplify(pts, dp?.let { SIMPLIFY_DP * it } ?: SIMPLIFY_M).map { Node(it) }
+            LineStyle.SMOOTH -> if (dp == null) smooth(pts) else smoothDrawn(pts, dp)
         }
         if (nodes.size < 2) return null
         val reach = nodes.zipWithNext { a, b -> a.p.distance(b.p) }.sum()
@@ -98,12 +114,12 @@ object StrokeFilter {
     }
 
     /** Area outlines: Smooth and Simplified as for lines; every other style keeps all points. */
-    fun applyArea(raw: List<P2>, style: LineStyle): List<Node>? {
+    fun applyArea(raw: List<P2>, style: LineStyle, dp: Double? = null): List<Node>? {
         val pts = withoutRepeats(raw)
         if (pts.size < 3) return null
         val nodes = when (style) {
-            LineStyle.SMOOTH -> smooth(pts)
-            LineStyle.SIMPLIFIED -> simplify(pts, SIMPLIFY_M).map { Node(it) }
+            LineStyle.SMOOTH -> if (dp == null) smooth(pts) else smoothDrawn(pts, dp)
+            LineStyle.SIMPLIFIED -> simplify(pts, dp?.let { SIMPLIFY_DP * it } ?: SIMPLIFY_M).map { Node(it) }
             else -> pts.map { Node(it) }
         }
         return nodes.takeIf { it.size >= 3 }
@@ -202,32 +218,71 @@ object StrokeFilter {
      * sharp; each piece between corners is then covered by as few cubic curves as keep within
      * [SMOOTH_TOLERANCE_M] of the pen's points, the curves meeting with matching directions.
      */
-    fun smooth(pts: List<P2>): List<Node> {
+    fun smooth(pts: List<P2>, tolerance: Double = SMOOTH_TOLERANCE_M, cornerSpan: Double = CORNER_SPAN_M): List<Node> {
         if (pts.size < 3) return pts.map { Node(it) }
         val out = arrayListOf(Node(pts[0]))
-        val cuts = corners(pts)
+        val cuts = corners(pts, cornerSpan)
         for (k in 1 until cuts.size) {
             val a = cuts[k - 1]; val b = cuts[k]
             if (b <= a) continue
             val piece = pts.subList(a, b + 1)
-            CurveFit(piece, SMOOTH_TOLERANCE_M).fit(out)
+            CurveFit(piece, tolerance).fit(out)
         }
         return if (out.size >= 2) out else listOf(Node(pts.first()), Node(pts.last()))
     }
 
-    /** The stroke's start, end and the points between where it turns sharply. */
-    internal fun corners(pts: List<P2>): List<Int> {
+    /**
+     * [smooth] for a stroke drawn where one screen dp was [dp] page metres: the shake of the hand is
+     * averaged away between corners first, then the curves are fitted closely to what is left. The
+     * ends and the corners stay exactly where they were drawn.
+     */
+    fun smoothDrawn(pts: List<P2>, dp: Double): List<Node> {
+        require(dp > 0 && dp.isFinite()) { "dp must be above 0, was $dp" }
+        val span = CORNER_SPAN_DP * dp
+        val cuts = corners(pts, span)
+        val soft = ArrayList<P2>(pts.size)
+        for (k in 1 until cuts.size) {
+            val piece = soften(pts.subList(cuts[k - 1], cuts[k] + 1), SOFTEN_DP * dp)
+            soft += if (k == 1) piece else piece.subList(1, piece.size)
+        }
+        return smooth(if (soft.size < 2) pts else soft, SMOOTH_TOLERANCE_DP * dp, span)
+    }
+
+    /** Each point as the mean of its neighbours along the stroke, the nearest counting most (a bell curve of width [width]); less near the ends, which stay. */
+    private fun soften(pts: List<P2>, width: Double): List<P2> {
+        if (pts.size < 3) return pts
         val along = DoubleArray(pts.size)
         for (i in 1 until pts.size) along[i] = along[i - 1] + pts[i].distance(pts[i - 1])
-        // How sharply the stroke turns at each point, looking CORNER_SPAN_M back and ahead.
+        return pts.indices.map { i ->
+            val reach = minOf(3 * width, along[i], along.last() - along[i])
+            if (reach <= width * 0.3) return@map pts[i]
+            val k = -4.5 / (reach * reach) // the bell is down to 1% at [reach]
+            var sum = 0.0; var x = 0.0; var y = 0.0
+            fun add(j: Int): Boolean {
+                val d = along[j] - along[i]
+                if (abs(d) > reach) return false
+                val w = exp(k * d * d); sum += w; x += w * pts[j].x; y += w * pts[j].y
+                return true
+            }
+            var j = i; while (j >= 0 && add(j)) j--
+            j = i + 1; while (j < pts.size && add(j)) j++
+            P2(x / sum, y / sum)
+        }
+    }
+
+    /** The stroke's start, end and the points between where it turns sharply. */
+    internal fun corners(pts: List<P2>, span: Double = CORNER_SPAN_M): List<Int> {
+        val along = DoubleArray(pts.size)
+        for (i in 1 until pts.size) along[i] = along[i - 1] + pts[i].distance(pts[i - 1])
+        // How sharply the stroke turns at each point, looking [span] back and ahead.
         val turn = DoubleArray(pts.size)
         var back = 0
         var ahead = 0
         for (i in pts.indices) {
-            while (back < i && along[i] - along[back + 1] >= CORNER_SPAN_M) back++
+            while (back < i && along[i] - along[back + 1] >= span) back++
             if (ahead < i) ahead = i
-            while (ahead < pts.size - 1 && along[ahead] - along[i] < CORNER_SPAN_M) ahead++
-            if (along[i] - along[back] < CORNER_SPAN_M * 0.5 || along[ahead] - along[i] < CORNER_SPAN_M * 0.5) continue
+            while (ahead < pts.size - 1 && along[ahead] - along[i] < span) ahead++
+            if (along[i] - along[back] < span * 0.5 || along[ahead] - along[i] < span * 0.5) continue
             turn[i] = turnDegrees(pts[i] - pts[back], pts[ahead] - pts[i])
         }
         // A corner is the sharpest point of each run of sharp turns.

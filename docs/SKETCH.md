@@ -43,8 +43,11 @@ Sand is a stipple of fine dots. The round breakdown symbol (`boulder`) is retire
 longer in the picker, search or a toolbar slot (an older toolbar file loses it and gains ceiling
 height and ledge drop at the end of row B), but a sketch that used it still draws it as before.
 
-Smooth lines: the stroke is cut at its sharp corners, then each piece is covered by as few
-cubic curves as stay within 5 cm of the pen's points. Every style first drops a pen hook: up to
+Smooth lines: the stroke is cut at its sharp corners, the shake of the hand is averaged away
+between them (over about 3 dp), and each piece is covered by as few cubic curves as stay within
+1 dp of that. The limits go by the screen, not the cave, so a line comes out the same however far
+in or out the page is zoomed; `StrokeFilter.apply` without `dp` still uses limits in metres
+(5 cm). Every style first drops a pen hook: up to
 four points at either end that turn sharply (more than 60°) away from the stroke, but only
 within 3 dp on the screen of the end, so a line always starts where the pen went down and ends
 where it lifted, whatever spacing the preset keeps between pen points.

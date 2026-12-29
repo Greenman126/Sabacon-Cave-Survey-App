@@ -14,10 +14,13 @@ import kotlin.math.sin
  * within a loose window ([FIND_DEGREES], [FIND_LENGTH_FRACTION]). The second case is there
  * because a BRIC4 backsight is named as the next leg forward (3 to 4 rather than 3 to 2).
  *
- * It agrees when its azimuth turned round and its inclination with the sign flipped are both
- * within [AGREE_DEGREES] of the foresight (the mean of that leg's earlier shots), as BCRA grade 5
- * asks. Length is only used to find backsights, not to judge them. When both are steeper than
- * [STEEP_DEGREES], azimuth means little and only inclination is judged.
+ * It agrees when it points within [AGREE_DEGREES] of straight back along the foresight (the mean of
+ * that leg's earlier shots), up or down and sideways, as BCRA grade 5 asks. Sideways is the azimuth's
+ * difference times the cosine of the inclination: the steeper a leg, the more degrees of azimuth
+ * the same small error in pointing makes, so 2 degrees of azimuth is a real mistake on the flat and
+ * ordinary noise on a 60 degree pitch. (Judged on azimuth alone, a third of good backsights at 70
+ * degrees were marked red: BacksightSteepTest.) Length is only used to find backsights, not to
+ * judge them. When both are within 5 degrees of plumb ([PLUMB_DEGREES]) only inclination is judged.
  *
  * Splays are left alone: a wall shot back down the passage can look like a loose backsight.
  */
@@ -26,16 +29,22 @@ object Backsights {
     const val FIND_DEGREES = 15.0
     const val FIND_LENGTH_FRACTION = 0.10
     const val FIND_MIN_LENGTH_M = 0.3
+    /** From here up a backsight is found by its inclination and length alone. */
     const val STEEP_DEGREES = 75.0
+    /** From here up a compass bearing says nothing, so only the inclination is judged. */
+    const val PLUMB_DEGREES = 85.0
     /** How close in length a backsight must be to be named as one when shot: 3%, or 0.1 m on a short leg. */
     const val NAME_LENGTH_FRACTION = 0.03
     const val NAME_MIN_LENGTH_M = 0.1
 
-    /** How far a backsight is off its foresight, in degrees; [azimuthOff] is null on a steep leg. */
-    data class Check(val foreFrom: String, val foreTo: String, val azimuthOff: Double?, val inclinationOff: Double) {
+    /**
+     * How far a backsight is off its foresight, in degrees. [azimuthOff] is the compass's difference and
+     * null on a plumb leg; [sidewaysOff] is how far that makes it point to the side, which is what counts.
+     */
+    data class Check(val foreFrom: String, val foreTo: String, val azimuthOff: Double?, val inclinationOff: Double,
+                     val sidewaysOff: Double = azimuthOff ?: 0.0) {
         val agrees: Boolean
-            get() = (azimuthOff == null || abs(azimuthOff) <= AGREE_DEGREES + 1e-9) &&
-                abs(inclinationOff) <= AGREE_DEGREES + 1e-9
+            get() = abs(sidewaysOff) <= AGREE_DEGREES + 1e-9 && abs(inclinationOff) <= AGREE_DEGREES + 1e-9
     }
 
     /** Every backsight in [shots] (oldest first), with how far it is off. */
@@ -65,7 +74,7 @@ object Backsights {
                 endingAt[a].orEmpty().mapNotNull { key ->
                     val fore = mean(legs.getValue(key), toDeg)
                     if (!looselyReverses(d, az, inc, fore, minLength)) null else offBy(az, inc, fore, key.first, key.second)
-                }.minByOrNull { abs(it.azimuthOff ?: 0.0) + abs(it.inclinationOff) }
+                }.minByOrNull { abs(it.sidewaysOff) + abs(it.inclinationOff) }
             }
             if (check != null) out[s.id] = check
             // A loose backsight (a BRIC4 one named as the next leg, 3 to 4 when it was shot back
@@ -82,8 +91,8 @@ object Backsights {
     /**
      * The leg that [readings] (shots just taken from one station, not yet named) were shot back
      * along, as (its from-station, its to-station), or null. A leg counts when it ends where the
-     * readings start and every reading reverses it closely: within [AGREE_DEGREES] in azimuth
-     * and inclination and [NAME_LENGTH_FRACTION] in length, so a real new leg that happens to
+     * readings start and every reading reverses it closely: within [AGREE_DEGREES] sideways
+     * and up or down, and [NAME_LENGTH_FRACTION] in length, so a real new leg that happens to
      * turn back down the passage is not taken for one. With [marked] (the instrument says the
      * shot is a backsight) the loose window used to find backsights is enough.
      * The instrument link uses this to name a backsight 3 to 2 rather than 3 to 4.
@@ -113,7 +122,7 @@ object Backsights {
                     offBy(az, inc, fore, key.first, key.second).agrees &&
                         abs(d - fore.distance) <= maxOf(NAME_LENGTH_FRACTION * (d + fore.distance) / 2, nameMin)
                 }
-                if (ok) off += abs(if (steep(inc, fore)) 0.0 else turn(az, fore.azimuth)) + abs(inc + fore.inclination)
+                if (ok) offBy(az, inc, fore, key.first, key.second).let { off += abs(it.sidewaysOff) + abs(it.inclinationOff) }
                 ok
             }
             if (all && off < bestOff) { bestOff = off; best = key }
@@ -129,7 +138,7 @@ object Backsights {
         if (checks.isEmpty()) return null
         val az = checks.mapNotNull { it.azimuthOff }
         return Check(checks[0].foreFrom, checks[0].foreTo, if (az.isEmpty()) null else az.average(),
-            checks.map { it.inclinationOff }.average()).agrees
+            checks.map { it.inclinationOff }.average(), checks.map { it.sidewaysOff }.average()).agrees
     }
 
     /** Ids of backsights that don't agree with their foresight: these get a red row. */
@@ -152,8 +161,12 @@ object Backsights {
 
     private fun steep(inc: Double, fore: Fore) = abs(inc) >= STEEP_DEGREES && abs(fore.inclination) >= STEEP_DEGREES
 
-    private fun offBy(az: Double, inc: Double, fore: Fore, from: String, to: String) =
-        Check(from, to, if (steep(inc, fore)) null else turn(az, fore.azimuth), inc + fore.inclination)
+    private fun offBy(az: Double, inc: Double, fore: Fore, from: String, to: String): Check {
+        val up = inc + fore.inclination
+        if (abs(inc) >= PLUMB_DEGREES && abs(fore.inclination) >= PLUMB_DEGREES) return Check(from, to, null, up)
+        val turned = turn(az, fore.azimuth)
+        return Check(from, to, turned, up, turned * cos(Math.toRadians((abs(inc) + abs(fore.inclination)) / 2)))
+    }
 
     private fun looselyReverses(d: Double, az: Double, inc: Double, fore: Fore, minLength: Double): Boolean {
         if (abs(d - fore.distance) > maxOf(FIND_LENGTH_FRACTION * (d + fore.distance) / 2, minLength)) return false

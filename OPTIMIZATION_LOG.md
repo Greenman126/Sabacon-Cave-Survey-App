@@ -446,3 +446,59 @@ third quicker and with half the memory. Every exported file is byte for byte wha
    whole `shots.log` again every few seconds while shooting. It is right, but hard on a slow card.
 5. DistoX, Cavway and SAP drivers have not met a real instrument.
 6. `SketchScreen.kt` and `PlotScreen.kt` are still long files that do several jobs each.
+
+## After the five phases: other methods compared
+
+On branch `opt/deep-audit-04psuh`. Each other way of doing something was built and measured against
+the present one on data where the right answer is known; the better one is now in the app, with a
+test that compares the two.
+
+### Smoothing a drawn line: changed
+
+60 made-up hand strokes with a known line behind them (a wandering wall, a third with a sharp
+corner), reported as a touch screen would with a tremor of 0.4 or 0.9 dp. Average distance from the
+line that was meant, furthest the line jumps from the pen as it lifts (both in dp), and points kept:
+
+| Way | At paper size | Zoomed out 4x | Zoomed in 4x |
+|---|---|---|---|
+| **before**: curves within 5 cm of the pen | 0.50, 1.2, 22 | 0.43, 0.3, **70** | **1.77, 4.9**, 9 |
+| curves within 1.5 dp of the pen | 0.54, 1.4, 21 | the same | the same |
+| Catmull-Rom through a simplified line | 0.70, 2.4, 26 | the same | the same |
+| averaged over 5 dp, then within 1 dp | 0.52, 1.5, 20 | the same | the same |
+| **now**: averaged over 3 dp, then within 1 dp | **0.43**, 1.2, 22 | the same | the same |
+
+With the larger tremor: before 0.97 at paper size and 97 points zoomed out; now 0.80 and 26. The old
+limit in metres was too tight zoomed out, where it kept every shake of the hand, and too loose zoomed
+in, where the line visibly left the pen. Time is unchanged, about 0.15 ms a stroke. `SmoothAtAnyZoomTest`.
+
+### Judging a backsight on a steep leg: changed
+
+20,000 made-up backsights at each slope, half a degree of noise in each shot. Good ones marked red,
+and ones 4 degrees off to the side that were let through:
+
+| Slope | Before: 2° of azimuth, up to 75° | Angle between the two directions | Now: azimuth times cosine |
+|---|---|---|---|
+| 0° | 1.0%, 0.2% | 1.9%, 0.1% | 1.0%, 0.2% |
+| 40° | 3.7%, 0% | 1.8%, 0.1% | 1.0%, 0.2% |
+| 65° | **24%**, 0% | 1.9%, 0.2% | 1.0%, 0.2% |
+| 74° | **44%**, 0% | 2.1%, 0.1% | 1.2%, 0.2% |
+| 76° | 2.6%, **95%** | 1.8%, 0.2% | 0.9%, 0.3% |
+
+The angle between the directions is as sound, but on the flat, where most legs are, it would mark
+more good backsights red than today. Within 5 degrees of plumb a compass says nothing, so there only
+the inclination counts, as before. The same rule names a backsight as one when it is shot, so steep
+ones are now recognised too. `BacksightSteepTest`.
+
+### Compared and left as they are
+
+- Taking three shots as a leg: already compares directions and lengths in space (within 5%), which
+  is right at any slope.
+- Finding the nearest line to a tap, station names, number and time formats, saving in the
+  background: compared in Phase 4 above.
+
+### Screens
+
+Three new looks, the research behind them and what was measured: [docs/LOOKS.md](docs/LOOKS.md). The
+tests for them found two faults of their own before they were done: the shot list no longer went to a
+new shot on a phone, and *Metres* broke in two in the New survey form with large text.
+

@@ -159,8 +159,8 @@ is saved as the next leg and the two before it get the same to-station, each as 
 list's "Next leg" (the last leg's to-station, then the next number).
 
 Three agreeing shots back along the leg just taken are its backsight, and are named that way:
-3 to 2 after 2 to 3. All three have to reverse that leg closely (within 2° and 3% of its
-length, or 10 cm on a short leg), so a real leg that only roughly turns back is still a new
+3 to 2 after 2 to 3. All three have to reverse that leg closely (pointing within 2° of
+straight back, sideways and up or down, and 3% of its length, or 10 cm on a short leg), so a real leg that only roughly turns back is still a new
 one. When the instrument itself marks the shot as a backsight (the Cavway can), the loose
 window below is enough. The next leg then starts from where the surveyor stands, station 3.
 
@@ -173,9 +173,11 @@ points back along it within a loose window: length within 10% (or 30 cm), azimut
 and inclination with the sign flipped within 15°. The second case is for surveys made before
 backsights were named back along their leg (they say 3 to 4 rather than 3 to 2), and for
 backsights too far off to be named as one. A backsight that agrees
-with its foresight (the mean of that leg's shots) within 2° on azimuth and on inclination, as
+with its foresight (the mean of that leg's shots) within 2° sideways and up or down, as
 BCRA grade 5 asks, gets a quiet blue row; one further off gets a red row. Length is not judged.
-When both are steeper than 75° only inclination is judged. Splays are never marked. See
+Sideways is the difference in azimuth times the cosine of the inclination, because the steeper
+the leg the more azimuth a small error makes: 2° sideways is 2° of azimuth on the flat, 4° on a
+60° pitch and 7.7° on a 75° one. When both are within 5° of plumb only inclination is judged. Splays are never marked. See
 `lib/survey-model/.../core/Backsights.kt`.
 
 ## Dropped links

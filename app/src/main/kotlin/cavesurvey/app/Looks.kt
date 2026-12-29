@@ -71,8 +71,8 @@ object Looks {
     )
 
     /**
-     * Big buttons: for wet gloves, mud and moving about. Everything used underground is at least
-     * 64 dp (10 mm) and sits along the bottom edge (or the right edge sideways), with its name
+     * Big buttons: for wet gloves, mud and moving about. What is used at every station is a button
+     * 72 dp (11 mm) high and wider than that, and sits along the bottom edge (or the right edge sideways), with its name
      * under its picture; the last shot is in numbers you can read at arm's length.
      */
     val BIG = Look(
