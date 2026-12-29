@@ -36,7 +36,7 @@ object SvxWriter {
             if (info.cave.isNotBlank()) appendLine("; Cave: " + info.cave.trim().replace('\n', ' '))
             // The survey comment, a line of its own for each line typed.
             for (c in info.commentLines()) appendLine("; $c")
-            appendLine("; Written by Cave Survey $appVersion. The app rewrites this file on every save; edit the survey in the app.")
+            appendLine("; Written by ${AppName.NAME} $appVersion. The app rewrites this file on every save; edit the survey in the app.")
         }
         // Survex makes names lower case unless told otherwise; keep them as typed.
         appendLine("*case preserve")

@@ -53,7 +53,7 @@ class PdfTest {
                     }
                 }
             }
-            val bytes = pdf.bytes(texts.random(r), "Cave Survey (test) \\")
+            val bytes = pdf.bytes(texts.random(r), "Sabacon (test) \\")
             checkStructure(bytes)
             val s = String(bytes, Charsets.ISO_8859_1)
             assertTrue("NaN" !in s && "Infinity" !in s, "a number that isn't one reached the file")

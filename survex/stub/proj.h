@@ -1,6 +1,6 @@
 /* A stand-in for PROJ's proj.h, so cavern builds without PROJ.
  *
- * Cave Survey doesn't use Survex's coordinate system commands (*cs) yet. Every function here
+ * Sabacon doesn't use Survex's coordinate system commands (*cs) yet. Every function here
  * fails cleanly: *cs commands give a Survex error that names this, and nothing else in cavern
  * changes. Swap in the real PROJ library when surveys need real-world coordinates. */
 #ifndef CAVE_SURVEY_PROJ_STUB_H

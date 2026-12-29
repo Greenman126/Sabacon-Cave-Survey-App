@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Survex's cavern for Cave Survey.
+# Builds Survex's cavern for Sabacon.
 #
 #   survex/build.sh OUT_DIR host                      cavern for this computer, as OUT_DIR/cavern
 #   survex/build.sh OUT_DIR armeabi-v7a arm64-v8a ...  cavern for Android, as OUT_DIR/<abi>/libcavern.so

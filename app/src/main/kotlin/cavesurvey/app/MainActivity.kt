@@ -4,6 +4,7 @@ import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import cavesurvey.app.backup.SafCardFolder
 import cavesurvey.app.instrument.BluetoothAsker
+import cavesurvey.core.formats.AppName
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -69,7 +70,7 @@ class MainActivity : ComponentActivity() {
     /** Android's own list of an app's keys (Search and / on a Chromebook, Meta and / elsewhere). */
     override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>?, menu: Menu?, deviceId: Int) {
         super.onProvideKeyboardShortcuts(data, menu, deviceId)
-        data?.add(KeyboardShortcutGroup("Cave Survey", Shortcut.entries.map {
+        data?.add(KeyboardShortcutGroup(AppName.NAME, Shortcut.entries.map {
             KeyboardShortcutInfo(it.label, it.key, if (it.ctrl) KeyEvent.META_CTRL_ON else 0)
         }))
     }

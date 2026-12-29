@@ -1,6 +1,7 @@
 package cavesurvey.core.export
 
 import cavesurvey.core.SurveyInfo
+import cavesurvey.core.formats.AppName
 import cavesurvey.core.geom.Affine
 import cavesurvey.core.geom.Box
 import cavesurvey.core.sketch.ItemCodec
@@ -49,7 +50,7 @@ object SketchSvgExport {
         val sb = StringBuilder()
         sb.append("""<?xml version="1.0" encoding="UTF-8"?>""").append('\n')
         // "--" can't appear inside an XML comment (a survey called "Pit -- lower" made the file unreadable).
-        val note = "${info.name}, ${view.lowercase()}, ${d.scaleLabel}. One unit is one millimetre on paper. Made by Cave Survey $appVersion."
+        val note = "${info.name}, ${view.lowercase()}, ${d.scaleLabel}. One unit is one millimetre on paper. Made by ${AppName.NAME} $appVersion."
         sb.append("<!-- ${SketchSvg.esc(note).replace("--", "- -").trimEnd('-')} -->\n")
         sb.append("""<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="$INKSCAPE" version="1.1" """)
         sb.append("""width="${n(w)}mm" height="${n(h)}mm" viewBox="0 0 ${n(w)} ${n(h)}">""").append('\n')
@@ -106,7 +107,7 @@ object SketchSvgExport {
             sb.append("""<line x1="0" y1="${n(drawH)}" x2="${n(w)}" y2="${n(drawH)}" stroke="#000000" stroke-width="0.3"/>""").append('\n')
             text(sb, MARGIN_MM / 2, y, "${info.name} — $view", 5.0, bold = true)
             text(sb, MARGIN_MM / 2, y + 7, "${d.scaleLabel} · grid ${SketchScale.length(d.fineSquare, d.lengthUnit)}, bold ${SketchScale.length(d.boldSquare, d.lengthUnit)}", 3.2)
-            text(sb, MARGIN_MM / 2, y + 12.5, (info.caveAndSketcher() + listOf("${info.date}", "Cave Survey $appVersion")).joinToString(" · "), 2.6)
+            text(sb, MARGIN_MM / 2, y + 12.5, (info.caveAndSketcher() + listOf("${info.date}", "${AppName.NAME} $appVersion")).joinToString(" · "), 2.6)
             // Scale bar at the right, its length true on paper.
             val bar = SketchScale.bar(k, d.lengthUnit, 55.0)
             val len = bar.metres * k

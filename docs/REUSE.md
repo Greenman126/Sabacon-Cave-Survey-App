@@ -1,4 +1,4 @@
-# Reusing the cave-survey code
+# Reusing Sabacon's code
 
 This guide is for people, and for AI coding assistants, who want to take parts of this app
 and use them in their own project. Everything outside `app/` is plain Kotlin for the JVM with

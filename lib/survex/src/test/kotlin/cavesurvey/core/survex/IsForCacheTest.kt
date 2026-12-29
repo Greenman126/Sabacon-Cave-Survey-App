@@ -33,4 +33,19 @@ class IsForCacheTest {
         assertFalse(r.isFor(info.copy(declination = 3.0), shots))
         assertTrue(r.isFor(info, shots))
     }
+
+    /** The line that names the app and its version isn't data, whichever name the app had. */
+    @Test
+    fun theAppsNameAndVersionDontMatter() {
+        val info = SurveyInfo("c")
+        val shots = listOf(shot(1, "1", "2", 5.0), shot(2, "2", null, 1.0))
+        val now = SvxWriter.build(info, shots, "0.1.0").text
+        val before = now.replace("Written by Sabacon 0.1.0", "Written by Cave Survey 0.0.9")
+        assertTrue(before != now)
+        for (svx in listOf(now, before)) {
+            val r = SurvexResult(svx, true, null, emptyMap(), null, emptyList(), emptyList(), emptyList(), "", 0, false, 1, false)
+            assertTrue(r.isFor(info, shots))
+            assertFalse(r.isFor(info, listOf(shot(1, "1", "2", 6.0), shot(2, "2", null, 1.0))))
+        }
+    }
 }

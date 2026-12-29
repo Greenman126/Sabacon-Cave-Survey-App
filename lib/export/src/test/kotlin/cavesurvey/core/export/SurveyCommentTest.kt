@@ -66,6 +66,9 @@ class SurveyCommentTest {
         val sheet = String(f.getValue(ExportFormat.SHEET).readBytes(), Charsets.ISO_8859_1)
         assertTrue("(Comment: )" in sheet, "the sheet's comment label")
         assertTrue("squeeze." in sheet, "the sheet shows the comment")
+        // The app's name at the foot; "Cave Survey Project:" is the form's own label for the survey's name.
+        assertTrue("Sabacon test" in sheet, "the sheet names the app")
+        assertFalse("Cave Survey test" in sheet, "the app's first name")
         // The .svx file the app keeps beside the shots, which Survex reads, has it too.
         assertTrue("; Wet below station 6; bring a wetsuit.\n" in cavesurvey.core.formats.SvxWriter.write(s.info, s.shots, "test"))
     }

@@ -1,4 +1,4 @@
-/* Hand-written config.h for building Survex's cavern for Cave Survey (Android and Linux).
+/* Hand-written config.h for building Survex's cavern for Sabacon (Android and Linux).
  * It replaces the one autoconf makes. Keep it in step with survex/SURVEX_VERSION. */
 #ifndef CAVE_SURVEY_SURVEX_CONFIG_H
 #define CAVE_SURVEY_SURVEX_CONFIG_H

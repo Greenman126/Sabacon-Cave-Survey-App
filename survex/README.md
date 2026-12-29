@@ -1,4 +1,4 @@
-# Survex's cavern, for Cave Survey
+# Survex's cavern, for Sabacon
 
 This folder holds the parts of [Survex](https://survex.com) that make up `cavern`, the
 program that processes survey data and closes loops, so the app can run it on the phone.
@@ -13,8 +13,8 @@ program that processes survey data and closes loops, so the app can run it on th
   `SURVEXLIB`.
 - **`config.h`** written by hand in place of the one Survex's `configure` makes.
 - **`stub/`** a stand-in for the PROJ library. Every PROJ call fails cleanly, so a `*cs`
-  command gives a normal Survex error ("coordinate systems are not supported in Cave
-  Survey's cavern yet") and nothing else changes. Swap in real PROJ when surveys need
+  command gives a normal Survex error ("coordinate systems are not supported in
+  Sabacon's cavern yet") and nothing else changes. Swap in real PROJ when surveys need
   real-world coordinates.
 - **`build.sh`** builds cavern: `host` for this computer (used by the tests), or Android
   ABIs with the NDK. The app's Gradle build runs it for `armeabi-v7a`, `arm64-v8a` and

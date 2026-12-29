@@ -20,6 +20,7 @@ import cavesurvey.core.geom.Seg
  * written black so the file prints on white paper.
  */
 object SketchSvg {
+    /** Names the app's own records in the file. It is in every sketch saved so far, so it stays as it is. */
     const val NS = "https://github.com/Greenman126/cave-survey/sketch"
     const val END_MARK = "<!-- cs:end -->"
 

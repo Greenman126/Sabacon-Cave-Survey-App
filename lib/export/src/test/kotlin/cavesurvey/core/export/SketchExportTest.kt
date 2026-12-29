@@ -28,6 +28,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -235,7 +236,9 @@ class SketchExportTest {
         assertTrue(pdf.contains("Sketcher: Lee Park"), "sketch PDF title strip")
         // A survey made before the app asked has neither, and the line starts at the date.
         val old = assertNotNull(SketchDrawing.load(s.folder, SketchView.PLAN, s.info, s.shots, null))
-        assertTrue(SketchSvgExport.write(old, s.info, "test").contains(">2026-12-21 · Cave Survey test<"))
+        assertTrue(SketchSvgExport.write(old, s.info, "test").contains(">2026-12-21 · Sabacon test<"))
+        assertTrue(pdf.contains("Sabacon test"), "sketch PDF title strip")
+        assertFalse(pdf.contains("Cave Survey"), "the first name")
     }
 
     /** The projected profile is a third sketch view: its own scraps, drawn and exported facing its saved bearing. */

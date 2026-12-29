@@ -5,7 +5,7 @@ plugins {
 // Bytecode for Java 17, so Android (minSdk 26) can use it.
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
-description = "All the cave-survey libraries in one dependency (what the app uses). Its tests check the libraries together."
+description = "All of Sabacon's libraries in one dependency (what the app uses). Its tests check the libraries together."
 
 dependencies {
     api(project(":lib:durable"))

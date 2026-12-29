@@ -2,6 +2,7 @@ package cavesurvey.core.survex
 
 import cavesurvey.core.Shot
 import cavesurvey.core.SurveyInfo
+import cavesurvey.core.formats.AppName
 import cavesurvey.core.formats.SvxOutput
 import cavesurvey.core.formats.SvxWriter
 import java.io.File
@@ -194,7 +195,7 @@ data class SurvexResult(
     private class Checked(val info: SurveyInfo, val shots: List<Shot>, val answer: Boolean)
     @Volatile private var lastCheck: Checked? = null
 
-    private fun dataOf(svx: String) = svx.lineSequence().filterNot { it.startsWith("; Written by Cave Survey") }.joinToString("\n")
+    private fun dataOf(svx: String) = svx.lineSequence().filterNot(AppName::signsSvx).joinToString("\n")
 
     companion object {
         fun unavailable(svx: String, why: String) =

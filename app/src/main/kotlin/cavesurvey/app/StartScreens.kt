@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import cavesurvey.core.Lengths
 import cavesurvey.core.SurveyInfo
+import cavesurvey.core.formats.AppName
 import cavesurvey.core.store.SurveyLibrary
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -140,11 +141,11 @@ private fun AccessPanel(offer: AccessOffer, root: java.io.File) {
     ) {
         Text("${plural(offer.folders.size, "folder")} from an earlier install: $names",
             style = MaterialTheme.typography.titleMedium, color = Field.text)
-        Text("These were made before Cave Survey was removed and installed again. Android only lets this copy " +
-            "open them if you turn on All files access for Cave Survey in Android settings.",
+        Text("These were made before ${AppName.NAME} was removed and installed again. Android only lets this copy " +
+            "open them if you turn on All files access for ${AppName.NAME} in Android settings.",
             style = MaterialTheme.typography.bodyMedium, color = Field.muted)
         Text("All files access lets the app read and change any file in the phone's shared storage, not just " +
-            "its own. Cave Survey only uses ${root.path}. You can turn it off again in Android settings.",
+            "its own. ${AppName.NAME} only uses ${root.path}. You can turn it off again in Android settings.",
             style = MaterialTheme.typography.bodyMedium, color = Field.muted)
     }
 }

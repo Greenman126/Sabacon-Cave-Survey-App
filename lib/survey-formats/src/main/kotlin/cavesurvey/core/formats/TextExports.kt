@@ -107,7 +107,7 @@ object WallsExport {
         fun head(t: String) { out.append(t).append("\r\n") }
         head("; " + clean(info.name))
         if (info.cave.isNotBlank()) head("; Cave: " + clean(info.cave.trim()))
-        head("; Written by Cave Survey $appVersion from the survey's shots.")
+        head("; Written by ${AppName.NAME} $appVersion from the survey's shots.")
         if (info.team.isNotBlank()) head("; Team: " + clean(info.team))
         if (info.sketcher.isNotBlank()) head("; Sketcher: " + clean(info.sketcher.trim()))
         if (info.instrument.isNotBlank()) head("; Instrument: " + clean(info.instrument))
@@ -157,7 +157,7 @@ object CompassExport {
         line("SURVEY NAME: " + surveyName(info.name))
         val d = info.date
         val comment = listOf(info.sketcher.trim().takeIf { it.isNotEmpty() }?.let { "Sketcher: $it" } ?: "",
-            info.commentLines().joinToString(" / "), "Cave Survey $appVersion").filter { it.isNotBlank() }.joinToString(" - ")
+            info.commentLines().joinToString(" / "), "${AppName.NAME} $appVersion").filter { it.isNotBlank() }.joinToString(" - ")
         line("SURVEY DATE: ${d.monthValue} ${d.dayOfMonth} ${d.year}  COMMENT:" + ascii(comment).take(80))
         line("SURVEY TEAM:")
         line(ascii(info.team).take(100))

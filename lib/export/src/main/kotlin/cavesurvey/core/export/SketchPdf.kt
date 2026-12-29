@@ -1,6 +1,7 @@
 package cavesurvey.core.export
 
 import cavesurvey.core.SurveyInfo
+import cavesurvey.core.formats.AppName
 import cavesurvey.core.geom.Affine
 import cavesurvey.core.geom.Box
 import cavesurvey.core.sketch.Mark
@@ -78,7 +79,7 @@ object SketchPdf {
             }
             for (s in l.tiling.sheets) drawSheet(pdf.page(l.pageW, l.pageH), l, s, info, ++page, total, appVersion)
         }
-        return pdf.bytes("${info.name} sketches", "Cave Survey $appVersion")
+        return pdf.bytes("${info.name} sketches", "${AppName.NAME} $appVersion")
     }
 
     /**
@@ -194,7 +195,7 @@ object SketchPdf {
         p.text(left, y, "${info.name} — $view", 12.0, Pdf.Font.BOLD)
         p.text(right, y, listOf(where, "page $page of $pages").filter { it.isNotEmpty() }.joinToString(" · "), 9.0, colour = SOFT, align = Pdf.Align.RIGHT)
         p.text(left, y + 14, scaleText, 9.0, colour = SOFT)
-        p.text(left, y + 26, (info.caveAndSketcher() + listOf("${info.date}", "Cave Survey $appVersion",
+        p.text(left, y + 26, (info.caveAndSketcher() + listOf("${info.date}", "${AppName.NAME} $appVersion",
             "print at actual size (100%), not fit to page")).joinToString(" · "), 7.0, colour = SOFT)
 
         // Scale bar, right-aligned under the page number.

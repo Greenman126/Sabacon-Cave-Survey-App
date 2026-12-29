@@ -4,6 +4,7 @@ import cavesurvey.core.Lengths
 import cavesurvey.core.ShotFlag
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import cavesurvey.core.formats.AppName
 import cavesurvey.core.formats.ExportData
 import cavesurvey.core.formats.fmt
 import cavesurvey.core.pdf.Pdf
@@ -80,7 +81,7 @@ object SurveySheet {
         val pdf = Pdf()
         val all = pages(data)
         for ((index, rows) in all.withIndex()) drawPage(pdf.page(), data, rows, index + 1, all.size, appVersion)
-        return pdf.bytes("${data.info.name} survey sheet", "Cave Survey $appVersion")
+        return pdf.bytes("${data.info.name} survey sheet", "${AppName.NAME} $appVersion")
     }
 
     private fun drawPage(p: Pdf.Page, data: ExportData, rows: List<Row>, page: Int, pages: Int, appVersion: String) {
@@ -211,7 +212,7 @@ object SurveySheet {
             add("Lengths in ${if (Lengths.isFeet(info.lengthUnit)) "feet" else "metres"}, angles in ${if (angle == "deg") "degrees" else "grads"}, as read")
             info.declination?.let { add("declination ${fmt(it, 2)}° not applied") }
             add("LRUD as typed; grey where estimated from splays")
-            add("Cave Survey $appVersion")
+            add("${AppName.NAME} $appVersion")
         }.joinToString(" · ")
         fitText(p, L, fy + 18, small, 7.0, R - L, Pdf.Font.REGULAR, Pdf.Align.LEFT, SOFT)
     }

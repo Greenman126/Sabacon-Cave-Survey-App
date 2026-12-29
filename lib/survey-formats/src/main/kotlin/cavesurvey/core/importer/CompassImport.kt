@@ -3,6 +3,7 @@ package cavesurvey.core.importer
 import cavesurvey.core.Lengths
 import cavesurvey.core.ShotFlag
 import cavesurvey.core.SurveyInfo
+import cavesurvey.core.formats.AppName
 import java.time.LocalDate
 import kotlin.math.abs
 
@@ -119,10 +120,13 @@ object CompassImport {
         val withLrud = SurveyImport.withLrud(shots, lrud, notes)
         if (shots.isEmpty()) return null
 
-        // The app's own Compass files put "Sketcher: …" and "Cave Survey <version>" in the comment.
-        val parts = comment.split(" - ").map { it.trim() }.filter { it.isNotEmpty() }
+        // The app's own Compass files put "Sketcher: …" in the comment and end it with "Sabacon
+        // <version>" ("Cave Survey <version>" under its first name). Only the end is the app's
+        // mark: a comment about Sabacon itself is the surveyor's own words.
+        val said = comment.split(" - ").map { it.trim() }.filter { it.isNotEmpty() }
+        val parts = if (said.isNotEmpty() && AppName.signsCompass(said.last())) said.dropLast(1) else said
         val sketcher = parts.firstOrNull { it.startsWith("Sketcher: ") }?.removePrefix("Sketcher: ")?.trim() ?: ""
-        val surveyComment = parts.filterNot { it.startsWith("Sketcher: ") || it.startsWith("Cave Survey ") }.joinToString(" - ")
+        val surveyComment = parts.filterNot { it.startsWith("Sketcher: ") }.joinToString(" - ")
         val info = SurveyInfo(
             // Compass names have no spaces; underscores usually stand for them.
             name = name.replace('_', ' ').trim().ifEmpty { fileName },

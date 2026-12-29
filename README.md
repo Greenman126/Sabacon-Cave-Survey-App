@@ -1,4 +1,4 @@
-# Cave Survey
+# Sabacon
 
 A cave survey app for Android tablets, built for the Samsung Galaxy Tab Active line and
 gloved hands underground. It follows the usual BRIC4 and DistoX survey workflow, saves everything as readable
@@ -8,6 +8,11 @@ Status: **early.** Surveys can be made, shots typed in or taken over Bluetooth w
 DistoX (X310), Cavway X1 or Shetland Attack Pony (SAP5, SAP6), Survex runs on the device, and
 sketches can be drawn. A real BRIC4 has paired and sent its shots; the other instruments have
 only been tried against simulated ones (see `docs/INSTRUMENTS.md`).
+
+The app was called Cave Survey until 29 December 2026. Surveys already on a phone depend on the
+folder name `Documents/CaveSurvey`, the app id `cavesurvey.app` and the first line of each file
+(`# cave-survey …`), so those keep the first name. The name people see is in `AppName.kt` and
+`strings.xml`.
 
 ## What is here
 
@@ -42,7 +47,7 @@ which builds Survex's cavern (`ANDROID_NDK_HOME`, or an NDK installed in the SDK
     ./gradlew :app:assembleDebug
 
 GitHub Actions builds both on every push. The debug APK is attached to each run as
-`cave-survey-debug-apk`.
+`sabacon-debug-apk`.
 
 The benchmarks (a 3,000-leg survey and a 4,000-item sketch) are off by default:
 

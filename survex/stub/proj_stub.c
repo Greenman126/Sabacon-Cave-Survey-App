@@ -4,7 +4,7 @@
 #include "proj.h"
 
 static const char *const no_proj =
-    "coordinate systems are not supported in Cave Survey's cavern yet (built without PROJ)";
+    "coordinate systems are not supported in Sabacon's cavern yet (built without PROJ)";
 
 void proj_log_func(PJ_CONTEXT *ctx, void *app_data, PJ_LOG_FUNCTION logf) {
     (void)ctx; (void)app_data; (void)logf;

@@ -5,11 +5,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import cavesurvey.app.backup.SafCardFolder
+import cavesurvey.core.formats.AppName
 import cavesurvey.core.store.SurveyFolder
 import cavesurvey.core.SurveyInfo
 import cavesurvey.core.store.SurveyInfoFile
 import cavesurvey.core.store.SurveyLibrary
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -118,6 +121,17 @@ class StartupTest {
         assertTrue("got ${again.screen}", again.screen == Screen.Surveys)
         assertTrue(again.closedFolders == listOf("sidrd"))
         assertTrue("the old folder changed", snapshot(old) == before)
+    }
+
+    /** The new name is what Android shows; what the app is installed as and where it keeps surveys is unchanged. */
+    @Test
+    fun theAppIsCalledSabaconAndStillFindsItsSurveys() {
+        val app = RuntimeEnvironment.getApplication() as CaveSurveyApp
+        assertEquals("Sabacon", app.applicationInfo.loadLabel(app.packageManager).toString())
+        assertEquals(AppName.NAME, app.getString(R.string.app_name))
+        assertEquals("cavesurvey.app", app.packageName)
+        assertEquals("CaveSurvey", app.surveyRoot.name)
+        assertEquals("CaveSurvey", SafCardFolder.FOLDER)
     }
 
     @Test

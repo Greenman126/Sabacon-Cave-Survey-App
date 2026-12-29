@@ -84,6 +84,23 @@ class SvxPauseTest {
         assertFalse(again.refreshSvxIfStale(), "an up-to-date copy is left alone")
     }
 
+    /** A survey last saved when the app was called Cave Survey: only survey.svx's first lines change. */
+    @Test
+    fun aSurveyFromUnderTheFirstNameOpensAndIsSignedAgain() {
+        val s = survey()
+        s.record(ShotKind.MANUAL, 6.02, 188.7, -3.1, from = "4", to = "5")
+        val now = svx(s)
+        assertTrue("; Written by Sabacon " in now, now)
+        File(s.folder, SurveyFolder.SVX).writeText(now.replace("Written by Sabacon ", "Written by Cave Survey "))
+        val log = log(s)
+        val again = SurveyFolder.open(s.folder)
+        assertEquals(s.shots, again.shots)
+        assertEquals(s.info, again.info)
+        assertTrue(again.refreshSvxIfStale())
+        assertEquals(now, svx(again))
+        assertEquals(log, log(again), "shots.log is not touched")
+    }
+
     @Test
     fun withNoPauseEveryChangeIsWritten() {
         val s = survey()

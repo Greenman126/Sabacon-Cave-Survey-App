@@ -3,6 +3,7 @@ package cavesurvey.core.importer
 import cavesurvey.core.Lengths
 import cavesurvey.core.ShotFlag
 import cavesurvey.core.SurveyInfo
+import cavesurvey.core.formats.AppName
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.atan
@@ -92,8 +93,9 @@ object SurvexImport {
 
     fun read(text: String, fileName: String): List<ImportedSurvey> {
         val lines = text.split('\n').map { it.trimEnd('\r') }
-        // The app's own Survex files start with the survey's name and "Written by Cave Survey".
-        val appFile = lines.take(5).any { it.startsWith("; Written by Cave Survey") }
+        // The app's own Survex files start with the survey's name and "Written by Sabacon", or
+        // "Written by Cave Survey" when they were made under its first name.
+        val appFile = lines.take(5).any(AppName::signsSvx)
         val appName = if (appFile) lines.firstOrNull()?.removePrefix(";")?.trim()?.takeIf { it.isNotEmpty() } else null
         val appCave = if (appFile) lines.take(5).firstOrNull { it.startsWith("; Cave: ") }?.removePrefix("; Cave: ")?.trim() else null
 
