@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -187,6 +188,8 @@ private fun PuckButton(state: RingState, puck: Puck, buttons: List<RingButton>, 
             .then(if (hidden) Modifier else Modifier.semantics(mergeDescendants = true) {
                 role = Role.Button; contentDescription = puck.label; onClick { toggle(); true }
             })
+            // A flick inward starts near the screen's edge, where Android would take it for its Back swipe.
+            .systemGestureExclusion()
             .pointerInput(puck.ring) {
                 awaitEachGesture {
                     val down = awaitFirstDown()

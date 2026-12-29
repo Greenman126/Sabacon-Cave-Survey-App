@@ -19,6 +19,13 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # The Android image the screen tests run on, kept between builds: fetched fresh every time, Maven
+      # Central now and then turns the download away as one too many (429) and every screen test fails.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-9-robolectric-4913185-2-i7
+
       - name: Data safety tests, including 100 kill-the-app rounds
         run: ./gradlew libraryTests -Dcrash.rounds=100
 
@@ -53,7 +60,7 @@ jobs:
           name: cave-survey-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
-      # The same app opening in each of the three looks to choose from (docs/LOOKS.md). Any of the
+      # The same app opening in each of the four looks to choose from (docs/LOOKS.md). Any of the
       # APKs can change to any look, so these only save a tap; drop this step once one is picked.
       - name: Build an APK that opens in each new look
         run: |
