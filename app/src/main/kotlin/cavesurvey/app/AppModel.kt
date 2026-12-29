@@ -80,6 +80,15 @@ class AppModel(
     var showSplays by mutableStateOf(app.showSplays)
         private set
 
+    /** Whether the lineplot is coloured by depth. */
+    var depthColours by mutableStateOf(app.depthColours)
+        private set
+
+    fun toggleDepthColours() {
+        depthColours = !depthColours
+        app.depthColours = depthColours
+    }
+
     fun toggleSplays() {
         showSplays = !showSplays
         app.showSplays = showSplays

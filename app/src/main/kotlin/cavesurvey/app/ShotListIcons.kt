@@ -79,6 +79,12 @@ object ShotListIcons {
         moveTo(13.5f, 20.5f); lineTo(13.5f, 17.5f); lineTo(19.5f, 11.5f); lineTo(22.5f, 14.5f); lineTo(16.5f, 20.5f); close()
     })
 
+    /** Colour by depth: steps going down, the lowest filled. */
+    val depth = icon("depth", {
+        moveTo(3.5f, 5f); lineTo(9f, 5f); lineTo(9f, 11f); lineTo(14.5f, 11f); lineTo(14.5f, 17f); lineTo(20.5f, 17f)
+        moveTo(4.5f, 13f); lineTo(4.5f, 20.5f); moveTo(2f, 18f); lineTo(4.5f, 20.5f); lineTo(7f, 18f)
+    }, { dot(20f, 17f, 2.4f); dot(12f, 11f, 1.6f) })
+
     /** Export: an arrow up out of a tray. */
     val export = icon("export", {
         moveTo(4f, 14f); lineTo(4f, 19f); quadTo(4f, 20.5f, 5.5f, 20.5f); lineTo(18.5f, 20.5f)
