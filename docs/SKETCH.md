@@ -217,7 +217,7 @@ and applying then undoing gives back the exact original.
 
 ## Export
 
-**Export** on the shot list offers three sketch formats beside the survey data. All draw
+**Export** on the shot list offers four sketch formats beside the survey data. All draw
 the plan and both profiles (whichever have something drawn) at the survey's drawing scale (20 or 40 ft to the inch, 1:200 or
 1:500), with the centreline, splays and stations, on the survey's current station positions.
 A small position change since the sketch was last open is applied, as the screen would; a
@@ -242,8 +242,13 @@ bigger one is exported as drawn, and the dialog says to open the sketch and choo
   with the survey's name, date and team, a scale bar and, on the plan, north. As fine as suits its size, 3,000 pixels at the
   longest. **Picture** on the sketch's More ring makes the view on the screen and opens Android's share sheet with it. With nothing drawn
   it shows the stations, legs and splays. `MapPicture` in lib/export says what goes where; `MapPainter` in the app draws it.
+- **Therion drawing**, `<survey>_<date>_plan.th2` with `<survey>_<date>_plan_trace.png` beside it: a scrap with
+  every station where it belongs, the projection and the scale, and the sketch as a picture behind it to trace in XTherion or Mapiah.
+  The sketch's lines aren't turned into Therion's. Keep the two files together. Checked by Therion 6.2 itself where it is installed
+  (`MapPictureTest`): the stations of the plan and both profiles fall where its own survey puts them. Names have
+  no spaces, and a character that Therion doesn't take in a station's name becomes `_`.
 
-The pictures aren't ticked to begin with. All of them take every scrap with something in it; the PDF and the pictures draw them together as one map.
+The two pictures aren't ticked to begin with. All of them take every scrap with something in it; the PDF and the pictures draw them together as one map.
 
 `SketchExportTest` checks that every scrap is exported, a layer each in the SVG with ids that
 don't repeat, and the scale (20 ft is 72 points; the SVG scale bar is its true
