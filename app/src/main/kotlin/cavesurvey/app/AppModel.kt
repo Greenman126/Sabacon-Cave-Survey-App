@@ -465,9 +465,16 @@ class AppModel(
         survexBusy = false
     }
 
-    fun openPlot() {
-        if (survey != null) screen = Screen.Plot
+    /** Leaves whatever is showing, closing the sketches if it is one, for [to]. */
+    private fun show(to: Screen) {
+        if (survey == null || screen == to) return
+        if (screen == Screen.Sketch) closeSketch()
+        screen = to
     }
+
+    fun openPlot() = show(Screen.Plot)
+
+    fun goToShots() = show(Screen.Shots)
 
     fun closePlot() {
         screen = if (survey != null) Screen.Shots else Screen.Surveys
@@ -488,7 +495,7 @@ class AppModel(
     private val lastScrap = HashMap<String, Int>()
 
     fun openSketch() {
-        if (survey != null) screen = Screen.Sketch
+        show(Screen.Sketch)
     }
 
     /** Leaves the sketch screen; each open sketch writes its SVG file on its own thread. */
@@ -637,7 +644,7 @@ class AppModel(
     @Volatile private var statsTicket = 0
 
     fun openSurveyStats() {
-        if (survey != null) screen = Screen.SurveyStats
+        show(Screen.SurveyStats)
     }
 
     /**

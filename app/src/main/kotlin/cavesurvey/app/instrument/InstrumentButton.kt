@@ -92,8 +92,10 @@ fun InstrumentButton(c: InstrumentController) {
         // stands clear of the button in the dark.
         Box(
             Modifier.align(Alignment.TopEnd).size(16.dp)
-                .background(linkColor(state), CircleShape)
-                .border(2.5.dp, Field.background, CircleShape),
+                .background(Field.background, CircleShape).padding(2.5.dp)
+                // Green when connected, red when not. In a look with one hue it is full or hollow instead.
+                .then(if (Field.look.oneHue && state !is LinkState.Connected) Modifier.border(2.dp, linkColor(state), CircleShape)
+                    else Modifier.background(linkColor(state), CircleShape)),
         )
     }
     if (open) InstrumentDialog(c, remote, onDismiss = { open = false })

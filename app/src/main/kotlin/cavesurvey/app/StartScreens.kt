@@ -3,7 +3,9 @@ package cavesurvey.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,8 +15,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import cavesurvey.core.Lengths
@@ -162,13 +167,9 @@ fun Dot(color: androidx.compose.ui.graphics.Color) {
 private val listDate = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm").withZone(ZoneId.systemDefault())
 
 @Composable
-fun SurveyListScreen(
-    model: AppModel, onAllowAccess: () -> Unit = {},
-    sideways: Boolean = false, onSideways: (Boolean) -> Unit = {},
-    onPickCard: () -> Unit = {},
-    startShowArchived: Boolean = false,
-) {
+fun SurveyListScreen(model: AppModel, home: HomeActions = HomeActions(), startShowArchived: Boolean = false) {
     var creating by remember { mutableStateOf(false) }
+    var choosingLook by remember { mutableStateOf(false) }
     var showArchived by remember { mutableStateOf(startShowArchived) }
     var asking by remember { mutableStateOf<Pair<SurveyLibrary.Entry, SurveyAsk>?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -177,29 +178,44 @@ fun SurveyListScreen(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.readImport { readPickedFile(context, uri) }
     }
-    val importButton: @Composable () -> Unit = {
-        BigButton(if (model.importBusy && model.importing == null) "Reading…" else "Import",
-            { pick.launch(arrayOf("*/*")) }, enabled = !model.importBusy)
-    }
+    val importLabel = if (model.importBusy && model.importing == null) "Reading…" else "Import"
+    val startImport = { pick.launch(arrayOf("*/*")) }
+    val importButton: @Composable () -> Unit = { BigButton(importLabel, startImport, enabled = !model.importBusy) }
+    // The big and night looks keep their buttons at the bottom, by the thumbs; the others at the top.
+    val low = Field.look.layout == Setout.BIG || Field.look.layout == Setout.MAP
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        androidx.compose.foundation.layout.BoxWithConstraints {
-            val narrow = maxWidth < 600.dp
+        if (low) Text("Surveys", Modifier.padding(horizontal = 4.dp, vertical = 6.dp), style = MaterialTheme.typography.titleLarge, color = Field.text)
+        else androidx.compose.foundation.layout.BoxWithConstraints {
+            val narrow = maxWidth < 660.dp
+            // On a small phone the switch moves to the second row, so the title keeps its room.
+            val tiny = maxWidth < 380.dp * LocalDensity.current.fontScale
+            val turn: @Composable () -> Unit = {
+                // The screen stays upright unless this is on; it shows an amber edge when on.
+                ToolButton("Allow sideways", { home.setSideways(!home.sideways) }, on = home.sideways, solid = false)
+            }
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Surveys", style = MaterialTheme.typography.titleLarge, color = Field.text, modifier = Modifier.weight(1f))
+                    FitText("Surveys", MaterialTheme.typography.titleLarge, Field.text, Modifier.weight(1f))
                     ToolButton("Stats", { model.openAllStats() })
                     Spacer(Modifier.size(8.dp))
-                    // The screen stays upright unless this is on; it shows an amber edge when on.
-                    ToolButton("Allow sideways", { onSideways(!sideways) }, on = sideways, solid = false)
-                    Spacer(Modifier.size(8.dp))
-                    if (!narrow) { importButton(); Spacer(Modifier.size(8.dp)) }
+                    if (!tiny) { turn(); Spacer(Modifier.size(8.dp)) }
+                    if (!narrow) {
+                        ToolButton("Look", { choosingLook = true })
+                        Spacer(Modifier.size(8.dp))
+                        importButton()
+                        Spacer(Modifier.size(8.dp))
+                    }
                     BigButton("New survey", { creating = true }, primary = true)
                 }
-                // On a phone there is no room for another button beside the title.
-                if (narrow) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) { importButton() }
+                // On a phone there is no room for more buttons beside the title.
+                if (narrow) Row(Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    if (tiny) turn()
+                    ToolButton("Look", { choosingLook = true })
+                    importButton()
+                }
             }
         }
-        cavesurvey.app.backup.CardBackupRow(model, onPickCard)
+        cavesurvey.app.backup.CardBackupRow(model, home.pickCard)
         if (model.lowStorage) Notice("Storage is nearly full. Free some space before a long trip.")
         model.notice?.let { Notice(it) }
         if (model.closedFolders.isNotEmpty()) {
@@ -211,7 +227,7 @@ fun SurveyListScreen(
                 Text("${plural(model.closedFolders.size, "folder")} from an earlier install can't be opened yet.",
                     Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Field.muted)
                 Spacer(Modifier.size(12.dp))
-                BigButton("Allow access", onAllowAccess)
+                BigButton("Allow access", home.allowAccess)
             }
         }
         Spacer(Modifier.size(12.dp))
@@ -221,10 +237,26 @@ fun SurveyListScreen(
             Text(if (archived.isEmpty()) "No surveys yet." else "No surveys in the list.",
                 style = MaterialTheme.typography.bodyLarge, color = Field.muted)
         }
-        SurveyList(active, archived, showArchived, { showArchived = it },
-            onOpen = { model.openSurvey(it) },
-            onLongPress = { e -> asking = e to if (e.archived) SurveyAsk.ARCHIVED else SurveyAsk.ARCHIVE })
+        Box(Modifier.weight(1f)) {
+            SurveyList(active, archived, showArchived, { showArchived = it },
+                onOpen = { model.openSurvey(it) },
+                onLongPress = { e -> asking = e to if (e.archived) SurveyAsk.ARCHIVED else SurveyAsk.ARCHIVE })
+        }
+        if (low) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
+            Box(Modifier.widthIn(max = 640.dp)) {
+                EvenRow(3) { m ->
+                    NamedTool(ShotListIcons.addShot, "New survey", { creating = true }, m, primary = true)
+                    NamedTool(ShotListIcons.stats, "Stats", { model.openAllStats() }, m)
+                    MoreMenu(buildList {
+                        if (!model.importBusy) add("Import a file" to startImport)
+                        add("Look" to { choosingLook = true })
+                        add((if (home.sideways) "Keep upright" else "Allow sideways") to { home.setSideways(!home.sideways) })
+                    }) { open -> NamedTool(ShotListIcons.menu, if (model.importBusy) importLabel else "More", open, m) }
+                }
+            }
+        }
     }
+    if (choosingLook) LookDialog(home.setLook) { choosingLook = false }
     asking?.let { (e, ask) ->
         SurveyAskDialog(e, ask, cardOn = model.card.status.state != cavesurvey.app.backup.CardBackupController.State.OFF,
             onDismiss = { asking = null },
@@ -244,8 +276,12 @@ fun SurveyListScreen(
     }
 }
 
+/** The narrowest a survey's card gets before the list goes back to fewer columns. */
+private val COLUMN = 380.dp
+
 /**
- * The surveys, newest first. A long press asks to archive one. Archived surveys sit behind one
+ * The surveys, newest first, side by side where the window is wide enough rather than stretched
+ * across it. A long press asks to archive one. Archived surveys sit behind one
  * quiet line at the bottom; opened, they show dimmed, and a long press there brings one back.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -263,7 +299,7 @@ fun SurveyList(
     fun row(e: SurveyLibrary.Entry) {
         val dim = e.archived
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 3.dp)
+            Modifier.fillMaxWidth().heightIn(min = maxOf(56.dp, Field.touch + 14.dp)).padding(vertical = 3.dp)
                 .background(if (dim) Field.panel else Field.surface, RoundedCornerShape(Field.corner))
                 .combinedClickable(
                     onLongClickLabel = if (dim) "Unarchive or delete" else "Archive",
@@ -287,10 +323,10 @@ fun SurveyList(
                 color = if (dim) Field.muted else Field.accent, maxLines = 1)
         }
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyVerticalGrid(GridCells.Adaptive(COLUMN), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(active, key = { it.folder.path }) { row(it) }
         if (archived.isNotEmpty()) {
-            item(key = "archived-line") {
+            item(key = "archived-line", span = { GridItemSpan(maxLineSpan) }) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = Field.touch).clickable { onShowArchived(!showArchived) }
                         .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -302,7 +338,7 @@ fun SurveyList(
                 }
             }
             if (showArchived) {
-                item(key = "archived-hint") {
+                item(key = "archived-hint", span = { GridItemSpan(maxLineSpan) }) {
                     Text("Press and hold one to bring it back.", Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.bodySmall, color = Field.muted)
                 }
@@ -324,7 +360,7 @@ fun NewSurveyDialog(onDismiss: () -> Unit, onCreate: (SurveyInfo) -> Unit) {
     val ok = name.isNotBlank() && (declination.isBlank() || (decl != null && decl in -90.0..90.0))
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.widthIn(min = 420.dp, max = 640.dp).background(Field.surface, RoundedCornerShape(20.dp))
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().background(Field.surface, RoundedCornerShape(20.dp))
                 .verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

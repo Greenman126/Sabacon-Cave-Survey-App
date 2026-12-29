@@ -111,8 +111,7 @@ fun SurvexStrip(model: AppModel, modifier: Modifier = Modifier) {
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(stats?.let { totalsLine(it) } ?: "Adding up…", style = MaterialTheme.typography.titleMedium, color = Field.text, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
+        FitText(stats?.let { totalsLine(it) } ?: "Adding up…", MaterialTheme.typography.titleMedium, Field.text)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(line.colour)
             Spacer(Modifier.size(8.dp))

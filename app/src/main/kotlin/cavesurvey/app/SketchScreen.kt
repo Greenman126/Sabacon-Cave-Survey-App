@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +33,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -70,6 +73,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cavesurvey.core.sketch.AreaItem
@@ -181,7 +185,7 @@ private const val CM = 100f
 private const val BEHIND_ALPHA = 0.3f
 
 @Composable
-fun SketchScreen(model: AppModel, ui: SketchUi = remember { SketchUi(Toolbar.load(model.toolbarRoot)) }) {
+fun SketchScreen(model: AppModel, ui: SketchUi = remember { SketchUi(Toolbar.load(model.toolbarRoot)) }, pane: Boolean = false) {
     val survey = model.survey ?: return
     val view = model.sketchView
     val session = remember(view, survey) { model.sketch(view) } ?: return
@@ -220,13 +224,16 @@ fun SketchScreen(model: AppModel, ui: SketchUi = remember { SketchUi(Toolbar.loa
     val loops = if (placed?.final == true) survex?.loops.orEmpty() else emptyList()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 720.dp
+        val width = maxWidth
+        val wide = width >= 720.dp
         val sel = ui.selected?.let { id -> session.items.firstOrNull { it.id == id } }
         if (ui.selected != null && sel == null) ui.selected = null
         // The chosen item's panel shows only while an item is chosen, so the drawing keeps the room.
         val chosen = sel?.takeIf { ui.mode == SketchMode.SELECT || ui.mode == SketchMode.EDIT }
         Column(Modifier.fillMaxSize()) {
-            TopBar(model, session, ui, wide)
+            // Big buttons still all fit across a small phone: seven tools at most in a row.
+            val tool = if (wide) Dp.Unspecified else (width - 16.dp - 12.dp) / 7
+            CompositionLocalProvider(LocalToolWidth provides tool) { TopBar(model, session, ui, wide, pane, nameFits = !wide || width >= (Field.button + 2.dp) * 15 + 110.dp) }
             HorizontalDivider(color = Field.line)
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
@@ -261,7 +268,7 @@ private class Placed(val frames: LegFrames, val centreline: SketchSvg.Centreline
     val layout: cavesurvey.core.plot.Layout)
 
 @Composable
-private fun TopBar(model: AppModel, session: SketchSession, ui: SketchUi, wide: Boolean) {
+private fun TopBar(model: AppModel, session: SketchSession, ui: SketchUi, wide: Boolean, pane: Boolean, nameFits: Boolean) {
     val status = when {
         !session.loaded -> "Opening…"
         session.unsaved > 0 -> "${plural(session.unsaved, "change")} not saved yet"
@@ -270,11 +277,17 @@ private fun TopBar(model: AppModel, session: SketchSession, ui: SketchUi, wide: 
     // The tools sit at the top; the bar under the drawing picks symbols and how new lines look. Sideways
     // everything fits on one row; upright the tools get a row of their own under the name.
     // Hold an icon to see its name.
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    // With big buttons on a phone there is no room left beside them for the name: it gets a line of its own.
+    // On a phone held sideways height is short too, so there it is left out.
+    val ownLine = !wide && Field.look.bigTools
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (ownLine) 4.dp else 2.dp), verticalArrangement = Arrangement.spacedBy(if (ownLine) 6.dp else 2.dp)) {
+        if (ownLine) Text("${model.survey?.info?.name ?: ""} · $status", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall,
+            color = if (session.unsaved > 0) Field.danger else Field.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BackButton({ model.closeSketch() }, "Back to shots")
-            Spacer(Modifier.size(8.dp))
-            Column(Modifier.weight(1f)) {
+            // As a pane it sits beside the shots, so there is nowhere to go back to.
+            if (!pane) { BackButton({ model.closeSketch() }, "Back to shots"); Spacer(Modifier.size(8.dp)) }
+            if (ownLine || !nameFits) Spacer(Modifier.weight(1f))
+            else Column(Modifier.weight(1f)) {
                 Text(model.survey?.info?.name ?: "", style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
                     color = Field.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(status, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
@@ -425,17 +438,17 @@ private fun composePath(p: Path2, k: Float = CM): Path {
     return out
 }
 
-private fun toScreenMarks(marks: List<Mark>): List<ScreenMark> = marks.map { m ->
+private fun toScreenMarks(marks: List<Mark>, ink: (Color) -> Color): List<ScreenMark> = marks.map { m ->
     when (m) {
-        is Mark.Fill -> ScreenMark(composePath(m.path), Color(m.color), Fill, null)
-        is Mark.Stroke -> ScreenMark(composePath(m.path), Color(m.color),
+        is Mark.Fill -> ScreenMark(composePath(m.path), ink(Color(m.color)), Fill, null)
+        is Mark.Stroke -> ScreenMark(composePath(m.path), ink(Color(m.color)),
             Stroke(width = max((m.width * CM).toFloat(), 0.01f), cap = StrokeCap.Round, join = StrokeJoin.Round,
                 pathEffect = m.dash?.takeIf { it.size >= 2 }?.let { d -> PathEffect.dashPathEffect(FloatArray(d.size) { (d[it] * CM).toFloat() }) }), null)
-        is Mark.Text -> ScreenMark(null, Color(m.color), Fill, m)
+        is Mark.Text -> ScreenMark(null, ink(Color(m.color)), Fill, m)
     }
 }
 
-private fun toScreenItem(marks: List<Mark>): ScreenItem {
+private fun toScreenItem(marks: List<Mark>, ink: (Color) -> Color): ScreenItem {
     var box: PageBox? = null
     for (m in marks) {
         // Turned text can stand up to its whole length above or below its middle.
@@ -443,7 +456,7 @@ private fun toScreenItem(marks: List<Mark>): ScreenItem {
             else SketchSvg.markBounds(m)
         if (b != null) box = box?.union(b) ?: b
     }
-    return ScreenItem(toScreenMarks(marks), box, marks.any { it is Mark.Text })
+    return ScreenItem(toScreenMarks(marks, ink), box, marks.any { it is Mark.Text })
 }
 
 /** Draws marks already in page centimetres; the caller has set the page transform. */
@@ -480,7 +493,8 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
     val renderer = session.renderer
     // Paths are made again when the drawing scale (and so the renderer) changes. Looked up by the
     // item itself, not its contents: comparing every point of every item took most of a frame.
-    val cache = remember(session, renderer) { IdentityHashMap<SketchItem, ScreenItem>() }
+    val ink = Field.look.ink
+    val cache = remember(session, renderer, ink) { IdentityHashMap<SketchItem, ScreenItem>() }
     val linePoints = remember(centreline) { centreline?.let { CentrelinePoints(it) } }
     val ratio = session.drawingRatio
     // The graph paper's finest square at the drawing scale: 2 ft at 20 ft to the inch.
@@ -491,7 +505,7 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
     // The other scraps, faint behind this one: walls only by default.
     val behind = remember(session.otherScraps, ui.behind) { session.otherScraps.values.flatMap { Scraps.behind(it, ui.behind) } }
 
-    fun screenOf(item: SketchItem) = cache.getOrPut(item) { toScreenItem(renderer.render(item)) }
+    fun screenOf(item: SketchItem) = cache.getOrPut(item) { toScreenItem(renderer.render(item), ink) }
 
     fun fit() {
         if (size.width == 0) return
@@ -504,9 +518,11 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
         centreline?.legs?.forEach { (p, q) -> val lb = PageBox(p.x, p.y, p.x, p.y).include(q); b = b?.union(lb) ?: lb }
         val box = b ?: PageBox(-5.0, -5.0, 5.0, 5.0)
         val w = max(box.width, 4.0); val h = max(box.height, 4.0)
-        val s = min(size.width * 0.85 / w, size.height * 0.85 / h).toFloat().coerceIn(2f, 4000f)
+        // The zoom buttons stand at the right edge; the drawing fits beside them.
+        val clear = (Field.button + 12.dp).value * density
+        val s = min((size.width - clear) * 0.9 / w, size.height * 0.85 / h).toFloat().coerceIn(2f, 4000f)
         scale = s
-        pan = Offset(size.width / 2f - box.centerX.toFloat() * s, size.height / 2f - ((box.top + box.bottom) / 2).toFloat() * s)
+        pan = Offset((size.width - clear) / 2f - box.centerX.toFloat() * s, size.height / 2f - ((box.top + box.bottom) / 2).toFloat() * s)
     }
     fun fitOnce() {
         if (!fitted && size.width > 0 && session.loaded && (items.isNotEmpty() || centreline != null)) { fit(); fitted = true }
@@ -520,6 +536,24 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
         scale = next
     }
 
+    OnShortcut { key ->
+        val centre = Offset(size.width / 2f, size.height / 2f)
+        fun use(m: SketchMode) { ui.mode = m; if (m != SketchMode.SELECT) ui.selected = null }
+        when (key) {
+            Shortcut.UNDO -> if (session.canUndo) { ui.selected = null; session.undo() }
+            Shortcut.REDO -> if (session.canRedo) { ui.selected = null; session.redo() }
+            Shortcut.ZOOM_IN -> zoomBy(1.6f, centre)
+            Shortcut.ZOOM_OUT -> zoomBy(1 / 1.6f, centre)
+            Shortcut.FIT -> fit()
+            Shortcut.DRAW -> use(SketchMode.DRAW)
+            Shortcut.ERASE -> use(SketchMode.ERASE)
+            Shortcut.SELECT -> use(SketchMode.SELECT)
+            Shortcut.MOVE -> use(SketchMode.PAN)
+            else -> return@OnShortcut false
+        }
+        true
+    }
+
     val state by rememberUpdatedState(Triple(ui.mode, ui.penOnly, items))
     // The renderer changes with the drawing scale; the touch handler below outlives it.
     val currentRenderer by rememberUpdatedState(renderer)
@@ -530,7 +564,13 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
         Canvas(
             Modifier.fillMaxSize()
                 .testTag(SKETCH_CANVAS_TAG)
-                .onSizeChanged { size = it; fitOnce() }
+                .onSizeChanged {
+                    // Turned or resized, the window keeps the same place in its middle. A panel opening
+                    // under the drawing changes only its height, and must not make it jump.
+                    if (fitted && size.width > 0 && it.width != size.width) pan += Offset((it.width - size.width) / 2f, (it.height - size.height) / 2f)
+                    size = it; fitOnce()
+                }
+                .wheelZoom { by, at -> zoomBy(by, at) }
                 .pointerInput(session) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -539,6 +579,8 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
                         val stylus = down.type == PointerType.Stylus || down.type == PointerType.Eraser
                         var mode = when {
                             down.type == PointerType.Eraser -> SketchMode.ERASE
+                            // A mouse draws with its left button and moves the page with the others.
+                            down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed -> SketchMode.PAN
                             // Pen only keeps a finger from drawing or erasing; it still picks in Select and Edit.
                             penOnly && !stylus && (mode0 == SketchMode.DRAW || mode0 == SketchMode.ERASE) -> SketchMode.PAN
                             else -> mode0
@@ -711,7 +753,7 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
                     if (taken != null) {
                         // Erasing: what was there, faint, and what will be left, as it will look.
                         drawItem(item, 0.25f)
-                        for (piece in PointEraser.left(item, taken)) drawMarks(toScreenMarks(renderer.render(piece)))
+                        for (piece in PointEraser.left(item, taken)) drawMarks(toScreenMarks(renderer.render(piece), ink))
                     } else drawItem(draw)
                 }
                 // Erasing: every point the eraser can take, and in red the ones it has taken.
@@ -1122,35 +1164,51 @@ private fun ModeTools(session: SketchSession, ui: SketchUi) {
  */
 @Composable
 private fun SymbolBar(session: SketchSession, ui: SketchUi) {
+    BoxWithConstraints(Modifier.fillMaxWidth().background(Field.panel).padding(horizontal = 8.dp, vertical = 2.dp)) {
+        // One row, unless the look's buttons are so big that fewer than three symbols would show.
+        val others = (Field.button + 2.dp) * 5 + 14.dp
+        if (Field.look.bigTools && maxWidth - others < 54.dp * 3) Column(Modifier.padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { SymbolPicks(session, ui) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(toolName(session, ui.slot), Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.titleMedium,
+                    color = Field.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                LineLook(ui)
+            }
+        } else Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            SymbolPicks(session, ui)
+            Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 28.dp).background(Field.line))
+            LineLook(ui)
+        }
+    }
+}
+
+/** The row button, the row's symbols, and the button for all of them. */
+@Composable
+private fun RowScope.SymbolPicks(session: SketchSession, ui: SketchUi) {
     val rows = ui.toolbar.rows.size
     val rowName = if (ui.row < 0) "Quick" else "Row ${'A' + ui.row}"
-    Row(Modifier.fillMaxWidth().background(Field.panel).padding(horizontal = 8.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-        // Steps A, B, … then Quick, then back to A.
-        IconTool(null, "Symbols: $rowName. Tap for the next row", {
-            ui.row = when {
-                ui.row < 0 -> 0
-                ui.row + 1 < rows -> ui.row + 1
-                else -> -1
-            }
-        }, glyph = if (ui.row < 0) "Q" else "${'A' + ui.row}", solid = false)
-        val slots = if (ui.row < 0) ui.toolbar.quick else ui.toolbar.rows.getOrElse(ui.row) { emptyList() }
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            for (s in slots) {
-                val sym = session.library.get(s.kind, s.thName)
-                IconTool(null, sym?.label ?: s.thName, {
-                    ui.slot = s; ui.mode = SketchMode.DRAW; ui.selected = null; ui.panel = null
-                }, on = ui.slot == s, solid = false, width = 52.dp, glyph = if (sym == null) "?" else null,
-                    content = if (sym != null) { { SymbolIcon(sym, session.renderer, Modifier.size(width = 44.dp, height = 26.dp)) } } else null)
-            }
+    // Steps A, B, … then Quick, then back to A.
+    IconTool(null, "Symbols: $rowName. Tap for the next row", {
+        ui.row = when {
+            ui.row < 0 -> 0
+            ui.row + 1 < rows -> ui.row + 1
+            else -> -1
         }
-        IconTool(SketchIcons.more, "All symbols and changing the rows (now ${toolName(session, ui.slot)})",
-            { ui.panel = if (ui.panel == BarPanel.SYMBOLS) null else BarPanel.SYMBOLS },
-            on = ui.panel == BarPanel.SYMBOLS, solid = false)
-        Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 28.dp).background(Field.line))
-        LineLook(ui)
+    }, glyph = if (ui.row < 0) "Q" else "${'A' + ui.row}", solid = false)
+    val slots = if (ui.row < 0) ui.toolbar.quick else ui.toolbar.rows.getOrElse(ui.row) { emptyList() }
+    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(if (Field.look.bigTools) 6.dp else 2.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        for (s in slots) {
+            val sym = session.library.get(s.kind, s.thName)
+            IconTool(null, sym?.label ?: s.thName, {
+                ui.slot = s; ui.mode = SketchMode.DRAW; ui.selected = null; ui.panel = null
+            }, on = ui.slot == s, solid = false, width = maxOf(52.dp, Field.button + 4.dp), glyph = if (sym == null) "?" else null,
+                content = if (sym != null) { { SymbolIcon(sym, session.renderer, Modifier.size(width = 44.dp, height = 26.dp)) } } else null)
+        }
     }
+    IconTool(SketchIcons.more, "All symbols and changing the rows (now ${toolName(session, ui.slot)})",
+        { ui.panel = if (ui.panel == BarPanel.SYMBOLS) null else BarPanel.SYMBOLS },
+        on = ui.panel == BarPanel.SYMBOLS, solid = false)
 }
 
 /**
@@ -1269,7 +1327,7 @@ fun SymbolIcon(sym: SketchSymbol, renderer: SketchRenderer, modifier: Modifier) 
     if (mark == null) { SymbolPicture(sym, renderer, modifier); return }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(mark, color = LocalContentColor.current, maxLines = 1,
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold))
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = fixed(15), fontWeight = FontWeight.Bold))
         Spacer(Modifier.size(2.dp))
         SymbolPicture(sym, renderer, Modifier.weight(1f).fillMaxHeight())
     }
@@ -1294,7 +1352,7 @@ private fun SymbolPicture(sym: SketchSymbol, renderer: SketchRenderer, modifier:
         for (m in marks) if (m !is Mark.Text) SketchSvg.markBounds(m)?.let { mb -> b = b?.union(mb) ?: mb }
         val box = b ?: return@Canvas
         val s = min(size.width / max(box.width, 0.05), size.height / max(box.height, 0.05)).toFloat() * 0.85f
-        val sm = toScreenMarks(marks)
+        val sm = toScreenMarks(marks, Field.look.ink)
         withTransform({
             translate(size.width / 2f - box.centerX.toFloat() * s, size.height / 2f - ((box.top + box.bottom) / 2).toFloat() * s)
             scale(s / CM, s / CM, pivot = Offset.Zero)

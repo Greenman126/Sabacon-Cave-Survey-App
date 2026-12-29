@@ -12,32 +12,25 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.KeyboardShortcutInfo
+import android.view.Menu
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
-import cavesurvey.core.survex.CavernLayout
+import androidx.core.view.WindowCompat
 
 class MainActivity : ComponentActivity() {
 
@@ -48,8 +41,31 @@ class MainActivity : ComponentActivity() {
     private var allowSideways by mutableStateOf(false)
 
     private fun applyOrientation() {
-        requestedOrientation = if (allowSideways) ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-        else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        // A Chromebook's window is any shape; holding it upright there only leaves black sides.
+        val pc = packageManager.hasSystemFeature("android.hardware.type.pc")
+        requestedOrientation = when {
+            pc -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            allowSideways -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+            else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
+
+    /** The look chosen on the Surveys screen; the build's own until one is. */
+    private var look by mutableStateOf(Looks.CLASSIC)
+
+    /** Keys nothing on the screen used, from a real keyboard. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val key = Shortcut.of(keyCode, event.isCtrlPressed, event.isShiftPressed)
+        if (key != null && event.repeatCount == 0 && Shortcuts.send(key)) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    /** Android's own list of an app's keys (Search and / on a Chromebook, Meta and / elsewhere). */
+    override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>?, menu: Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        data?.add(KeyboardShortcutGroup("Cave Survey", Shortcut.entries.map {
+            KeyboardShortcutInfo(it.label, it.key, if (it.ctrl) KeyEvent.META_CTRL_ON else 0)
+        }))
     }
 
     /** The SD card backup's folder picker. The app keeps write access to what is picked. */
@@ -113,15 +129,32 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         model.instrument.asker = bluetoothAsker
         allowSideways = app.allowSideways
+        look = app.look
+        Field.look = look
         applyOrientation()
         setContent {
+            UseLook(look)
+            // Dark letters in Android's own bars over a light look, and light ones over a dark one.
+            val light = Field.look.light
+            val page = Field.background.toArgb()
+            SideEffect {
+                @Suppress("DEPRECATION")   // Android 15 and later draw the app's page behind the bars instead.
+                run { window.statusBarColor = page; window.navigationBarColor = page }
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = light
+                    isAppearanceLightNavigationBars = light
+                }
+            }
             FieldTheme {
                 Box(Modifier.fillMaxSize().background(Field.background).safeDrawingPadding()) {
                     AppRoot(model, onAskPermission = { askStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) },
-                        onAllowAccess = { openAccessSettings() },
-                        sideways = allowSideways,
-                        onSideways = { allowSideways = it; app.allowSideways = it; applyOrientation() },
-                        onPickCard = { openCardPicker() })
+                        HomeActions(
+                            allowAccess = { openAccessSettings() },
+                            sideways = allowSideways,
+                            setSideways = { allowSideways = it; app.allowSideways = it; applyOrientation() },
+                            pickCard = { openCardPicker() },
+                            setLook = { look = it; app.look = it },
+                        ))
                 }
             }
         }
@@ -165,51 +198,4 @@ class MainActivity : ComponentActivity() {
         Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
             PackageManager.PERMISSION_GRANTED
-}
-
-@Composable
-fun AppRoot(
-    model: AppModel, onAskPermission: () -> Unit, onAllowAccess: () -> Unit = {},
-    sideways: Boolean = false, onSideways: (Boolean) -> Unit = {},
-    onPickCard: () -> Unit = {},
-) {
-    when (val s = model.screen) {
-        Screen.Loading -> Column(
-            Modifier.fillMaxSize().padding(32.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            CircularProgressIndicator(color = Field.accent)
-            model.loadingDetail?.let {
-                Spacer(Modifier.size(20.dp))
-                Text(it, style = MaterialTheme.typography.bodyLarge, color = Field.muted)
-            }
-        }
-        Screen.NeedPermission -> PermissionScreen(onAskPermission)
-        is Screen.Recovery -> RecoveryScreen(s.report, model, onAllowAccess)
-        Screen.Surveys -> SurveyListScreen(model, onAllowAccess, sideways, onSideways, onPickCard)
-        Screen.Shots -> {
-            BackHandler { model.closeSurvey() }
-            ShotListScreen(model)
-        }
-        Screen.Plot -> {
-            BackHandler { model.closePlot() }
-            // Positions from Survex once it has run on these shots; the simple traverse until then.
-            val survex = model.survex
-            val method = remember(survex) { CavernLayout(survex) }
-            PlotScreen(model, method = method)
-        }
-        Screen.Sketch -> {
-            BackHandler { model.closeSketch() }
-            SketchScreen(model)
-        }
-        Screen.SurveyStats -> {
-            BackHandler { model.closeStats() }
-            SurveyStatsScreen(model)
-        }
-        Screen.AllStats -> {
-            BackHandler { model.closeStats() }
-            AllStatsScreen(model)
-        }
-    }
 }

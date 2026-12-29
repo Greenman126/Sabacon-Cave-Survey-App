@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import cavesurvey.core.Lengths
 import cavesurvey.core.stats.StatsFormat
@@ -35,14 +36,15 @@ private val statsDate = DateTimeFormatter.ofPattern("d MMM yyyy")
 
 /** Figures for the open survey, from the shot list's Stats button. */
 @Composable
-fun SurveyStatsScreen(model: AppModel) {
+fun SurveyStatsScreen(model: AppModel, pane: Boolean = false) {
     val survey = model.survey ?: return
     val survex = model.survex
     val stats = rememberWorkedOut<SurveyStats?>(survey.shots.size >= MANY_SHOTS, null, model.revision, survex) {
         SurveyStats.of(survey.info, survey.shots, survex)
     }
-    if (stats == null) StatsFrame("Statistics", survey.info.name, { model.closeStats() }) { Note("Adding up the survey…") }
-    else SurveyStatsPage(stats, survexBusy = model.survexBusy, onBack = { model.closeStats() })
+    val back: (() -> Unit)? = if (pane) null else { { model.closeStats() } }
+    if (stats == null) StatsFrame("Statistics", survey.info.name, back) { Note("Adding up the survey…") }
+    else SurveyStatsPage(stats, survexBusy = model.survexBusy, onBack = back)
 }
 
 /** Figures across every survey, from the survey list's Stats button. */
@@ -51,8 +53,9 @@ fun AllStatsScreen(model: AppModel) {
     AllStatsPage(model.allStats, model.allStatsLoading, model.allStatsUnreadable, onBack = { model.closeStats() })
 }
 
+/** With no [onBack] it is a pane beside others, without a back button. */
 @Composable
-fun SurveyStatsPage(st: SurveyStats, survexBusy: Boolean = false, onBack: () -> Unit) {
+fun SurveyStatsPage(st: SurveyStats, survexBusy: Boolean = false, onBack: (() -> Unit)?) {
     val u = st.unit
     fun len(m: Double) = StatsFormat.length(m, u)
     StatsFrame("Statistics", st.name, onBack) {
@@ -169,13 +172,13 @@ fun AllStatsPage(all: List<SurveyStats>, loading: Boolean, unreadable: Int, onBa
 }
 
 @Composable
-private fun StatsFrame(title: String, subtitle: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun StatsFrame(title: String, subtitle: String, onBack: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BackButton(onBack)
+            if (onBack != null) BackButton(onBack)
             Spacer(Modifier.size(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = Field.text)
@@ -202,8 +205,9 @@ private fun BigFigures(vararg figures: Pair<String, String>) {
             Column(
                 Modifier.weight(1f).background(Field.panel, RoundedCornerShape(Field.corner)).padding(horizontal = 10.dp, vertical = 10.dp),
             ) {
-                Text(value, style = MaterialTheme.typography.titleLarge, color = Field.accent, maxLines = 1)
-                Text(label, style = MaterialTheme.typography.bodySmall, color = Field.muted, maxLines = 2)
+                // Three across a small phone: a long figure gets smaller letters rather than being cut off.
+                FitText(value, MaterialTheme.typography.titleLarge, Field.accent)
+                FitText(label, MaterialTheme.typography.bodySmall, Field.muted)
             }
         }
     }
@@ -220,7 +224,11 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 
 @Composable
 private fun Fact(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
+    // With Android's text set very large, the two don't fit beside each other on a phone.
+    if (LocalDensity.current.fontScale > 1.5f) Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = Field.muted)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = Field.text)
+    } else Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
         Text(label, Modifier.weight(0.42f), style = MaterialTheme.typography.bodyMedium, color = Field.muted)
         Text(value, Modifier.weight(0.58f), style = MaterialTheme.typography.bodyMedium, color = Field.text, textAlign = TextAlign.End)
     }

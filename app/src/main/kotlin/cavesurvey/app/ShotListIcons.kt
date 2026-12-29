@@ -52,6 +52,14 @@ object ShotListIcons {
         bar(4.5f, 7.5f, 13f, 18f); bar(10.5f, 13.5f, 4f, 18f); bar(16.5f, 19.5f, 9f, 18f)
     })
 
+    /** The shot list: rows of figures. */
+    val shots = icon("shots", {
+        for (y in listOf(6f, 12f, 18f)) { moveTo(8.5f, y); lineTo(20f, y) }
+    }, { dot(4.5f, 6f, 1.5f); dot(4.5f, 12f, 1.5f); dot(4.5f, 18f, 1.5f) })
+
+    /** What is used now and then: three dots. */
+    val menu = icon("menu", {}, { dot(5f, 12f, 2f); dot(12f, 12f, 2f); dot(19f, 12f, 2f) })
+
     /** Type in a shot: a plus. */
     val addShot = icon("addShot", { moveTo(12f, 4f); lineTo(12f, 20f); moveTo(4f, 12f); lineTo(20f, 12f) })
 

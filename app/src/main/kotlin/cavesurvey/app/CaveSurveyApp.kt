@@ -85,6 +85,11 @@ class CaveSurveyApp : Application() {
         get() = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("allow_sideways", false)
         set(v) { getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("allow_sideways", v).apply() }
 
+    /** The look picked on the Surveys screen, or the one this build starts with. */
+    var look: Look
+        get() = Looks.of(getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("look", BuildConfig.LOOK))
+        set(v) { getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("look", v.id).apply() }
+
     /**
      * Whether the shot list shows splay rows. On by default; one setting for every survey.
      * Only the list changes: splays are still saved, counted, drawn and exported.

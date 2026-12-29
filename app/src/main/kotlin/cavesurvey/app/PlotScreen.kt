@@ -8,6 +8,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,6 +48,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -160,6 +168,18 @@ private class PlotData(val layout: Layout, val profile: Profile) {
     val bestFacing: Double = ProjectedProfile.bestFacing(layout)
 }
 
+/** How a plot sits on the screen. */
+enum class PlotFrame {
+    /** A screen of its own, with a back button and the survey's name. */
+    SCREEN,
+    /** Beside something else: its toolbar and the drawing only. */
+    PANE,
+    /** Behind everything: the drawing fills the window and its controls are one small menu. */
+    MAP,
+    /** A small plot to glance at: the drawing alone, always fitted. */
+    GLANCE,
+}
+
 /**
  * The lineplot: plan and extended profile of the survey's legs and splays. It only reads the
  * shots already in memory; nothing here can write to the survey folder.
@@ -177,6 +197,9 @@ fun PlotScreen(
     holdSwivel: Boolean = false,
     /** For the screen pictures: start with this station picked. */
     initialStation: String? = null,
+    frame: PlotFrame = PlotFrame.SCREEN,
+    /** With [PlotFrame.MAP], the room other things floating over the plot take at each edge. */
+    clear: PaddingValues = PaddingValues(0.dp),
 ) {
     val survey = model.survey ?: return
     // Keyed on the shots themselves, so typing an LRUD doesn't redraw the plot or move the view.
@@ -242,7 +265,10 @@ fun PlotScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 720.dp
         Column(Modifier.fillMaxSize()) {
-            Row(
+            val toggles: @Composable (Modifier) -> Unit = { m ->
+                ViewToggles(view, { view = it; selected = null }, showSplays, { showSplays = it }, showLabels, { showLabels = it }, m)
+            }
+            if (frame == PlotFrame.SCREEN) Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -255,29 +281,32 @@ fun PlotScreen(
                 }
                 if (wide) {
                     Spacer(Modifier.size(8.dp))
-                    ViewToggles(view, { view = it; selected = null }, showSplays, { showSplays = it },
-                        showLabels, { showLabels = it }, Modifier)
+                    toggles(Modifier)
                 }
             }
-            if (!wide) {
-                ViewToggles(view, { view = it; selected = null }, showSplays, { showSplays = it },
-                    showLabels, { showLabels = it },
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = 4.dp))
+            if (frame == PlotFrame.PANE) toggles(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp))
+            if (frame == PlotFrame.SCREEN && !wide) {
+                toggles(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = 4.dp))
             }
-            if (view == PlotView.PROJECTED && plot != null) {
+            // On a map the controls below float under the menu instead.
+            val bars = frame == PlotFrame.SCREEN || frame == PlotFrame.PANE
+            if (bars && view == PlotView.PROJECTED && plot != null) {
                 FacingPicker(shownFacing, plot.bestFacing, { facing = it }, { picking = true; pickTouch++ },
                     Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp))
             }
-            if (view == PlotView.TURN && plot != null) {
+            val turnControls: @Composable (Modifier) -> Unit = { m ->
                 TurnControls(
                     onTop = { spin = false; turnFacing = 0.0; turnTilt = 90.0 },
                     onSide = { spin = false; turnTilt = 0.0 },
                     spin = spin, onSpin = { spin = !spin },
                     readout = "${facingLabel(shownTurnFacing)} · looking ${fmt(kotlin.math.abs(turnTilt), 0)}° ${if (turnTilt >= 0) "down" else "up"}",
-                    modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
+                    modifier = m,
                 )
             }
-            HorizontalDivider(color = Field.line)
+            if (bars) {
+                if (view == PlotView.TURN && plot != null) turnControls(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp))
+                HorizontalDivider(color = Field.line)
+            }
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 val failure = data?.exceptionOrNull()
                 when {
@@ -285,21 +314,49 @@ fun PlotScreen(
                     failure != null -> Message("The plot could not be drawn (${failure.message}). Your shots are not affected.")
                     drawing == null || drawing.names.isEmpty() ->
                         Message("No shots to draw yet. Add a leg on the shot list and it shows here.")
-                    else -> PlotCanvas(drawing, view, showSplays, showLabels, selected, { selected = it }, unit,
+                    else -> PlotCanvas(drawing, view, showSplays, showLabels, selected, { selected = it }, unit, clear, frame,
                         onTurn = { dx, dy ->
                             spin = false
                             turnFacing = normalizeBearing((turnFacing ?: shownFacing) + dx)
                             turnTilt = (turnTilt + dy).coerceIn(-90.0, 90.0)
                         },
                         info = {
-                            InfoPanel(plot!!, view, selected, unit) { station ->
+                            // Over a map only a picked station says anything: the hints would cover it.
+                            if (bars || selected != null) InfoPanel(plot!!, view, selected, unit) { station ->
                                 LrudEditor(station, typedLruds[station], sizes?.estimated?.get(station), unit) {
                                     model.setLrud(station, it)
                                 }
                             }
                         })
                 }
+                if (frame == PlotFrame.MAP) Column(Modifier.align(Alignment.TopStart).padding(clear).padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ViewMenu(view, { view = it; selected = null }, showSplays, { showSplays = it }, showLabels, { showLabels = it })
+                    val float = Modifier.widthIn(max = 460.dp).background(Field.panel.copy(alpha = 0.9f), RoundedCornerShape(Field.corner)).padding(6.dp)
+                    if (view == PlotView.PROJECTED && plot != null) FacingPicker(shownFacing, plot.bestFacing, { facing = it }, { picking = true; pickTouch++ }, float)
+                    if (view == PlotView.TURN && plot != null) turnControls(float)
+                }
             }
+        }
+    }
+}
+
+/** The plot's whole toolbar as one button with a menu, for a plot that fills the screen. */
+@Composable
+private fun ViewMenu(view: PlotView, onView: (PlotView) -> Unit, splays: Boolean, onSplays: (Boolean) -> Unit,
+                     labels: Boolean, onLabels: (Boolean) -> Unit) {
+    Box {
+        var open by remember { mutableStateOf(false) }
+        ToolButton("${view.label} ▾", { open = true })
+        DropdownMenu(open, { open = false }, containerColor = Field.raised) {
+            @Composable
+            fun line(label: String, on: Boolean, pick: () -> Unit) = DropdownMenuItem(
+                text = { Text(label + if (on) "  ✓" else "", style = MaterialTheme.typography.bodyLarge, color = if (on) Field.accent else Field.text) },
+                onClick = pick, modifier = Modifier.heightIn(min = Field.touch))
+            for (v in PlotView.entries) line(v.label, v == view) { open = false; onView(v) }
+            HorizontalDivider(color = Field.line)
+            line("Splays", splays) { onSplays(!splays) }
+            line("Station names", labels) { onLabels(!labels) }
         }
     }
 }
@@ -348,6 +405,8 @@ private fun PlotCanvas(
     selected: String?,
     onSelect: (String?) -> Unit,
     unit: String,
+    clear: PaddingValues,
+    frame: PlotFrame,
     /** Called as one finger drags the 3D view: degrees to turn the bearing and the tilt by. */
     onTurn: (Double, Double) -> Unit,
     info: @Composable () -> Unit,
@@ -362,26 +421,34 @@ private fun PlotCanvas(
     val density = LocalDensity.current.density
     // Room for the scale bar's, north arrow's and compass axes' lettering, measured every frame.
     val measurer = rememberTextMeasurer(cacheSize = 32)
-    val labelStyle = TextStyle(color = Field.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-    val smallStyle = TextStyle(color = Field.muted, fontSize = 14.sp)
-    val axisStyle = remember { smallStyle.copy(fontWeight = FontWeight.SemiBold) }
+    val look = Field.look
+    val labelStyle = TextStyle(color = Field.text, fontSize = 15.sp * look.textScale, fontWeight = FontWeight.SemiBold)
+    val smallStyle = TextStyle(color = Field.muted, fontSize = 14.sp * look.textScale)
+    val axisStyle = remember(look) { smallStyle.copy(fontWeight = FontWeight.SemiBold) }
     // Station names look the same in every view and at every turn, so each is measured once.
-    val labels = remember(density) { HashMap<String, TextLayoutResult>() }
+    val labels = remember(density, look) { HashMap<String, TextLayoutResult>() }
     val paint = remember { Paint() }
     val current by rememberUpdatedState(drawing)
     val select by rememberUpdatedState(onSelect)
     val turnBy by rememberUpdatedState(onTurn)
     val turning by rememberUpdatedState(view == PlotView.TURN)
 
+    val clearLeft = with(LocalDensity.current) { clear.calculateLeftPadding(LayoutDirection.Ltr).toPx() }
+    val clearRight = with(LocalDensity.current) { clear.calculateRightPadding(LayoutDirection.Ltr).toPx() }
+    val clearTop = with(LocalDensity.current) { clear.calculateTopPadding().toPx() }
+    val clearBottom = with(LocalDensity.current) { clear.calculateBottomPadding().toPx() }
+
     /** Shows the whole survey in the part of the screen the buttons and notes leave clear. */
     fun fit() {
         val b = drawing.bounds ?: return
         if (canvasSize.width == 0 || canvasSize.height == 0) return
-        val left = 24f * density
-        val top = 64f * density
-        val right = canvasSize.width - 104f * density
-        val bottom = max(canvasSize.height - infoHeight - 24f * density, top + canvasSize.height * 0.4f)
-        val area = Rect(left, top, max(right, left + canvasSize.width * 0.5f), min(bottom, canvasSize.height.toFloat()))
+        // What floats over the plot: the window's own things, then the north arrow and the zoom buttons.
+        val small = frame == PlotFrame.GLANCE
+        val left = 24f * density + clearLeft
+        val top = (if (small) 44f else 64f) * density + clearTop
+        val right = canvasSize.width - (if (small) 40f else 104f) * density - clearRight
+        val bottom = max(canvasSize.height - max(infoHeight.toFloat(), 0f) - clearBottom - 24f * density, top + canvasSize.height * 0.3f)
+        val area = Rect(left, top, max(right, left + canvasSize.width * 0.3f), min(bottom, canvasSize.height.toFloat()))
         val w = max(b.width, 2f)
         val h = max(b.height, 2f)
         val s = min(area.width * 0.92f / w, area.height * 0.92f / h).coerceIn(0.05f, 2000f)
@@ -399,13 +466,36 @@ private fun PlotCanvas(
 
     fun autoFit() { if (!userMoved) fit() }
 
+    /**
+     * The window changed size. A view someone chose keeps its scale, and when the window is turned
+     * or made wider its middle too (the keyboard only takes height, and moves nothing);
+     * otherwise the survey is fitted again.
+     */
+    fun resized(to: IntSize) {
+        val from = canvasSize
+        canvasSize = to
+        if (!userMoved || from.width == 0) fit()
+        else if (to.width != from.width) pan += Offset((to.width - from.width) / 2f, (to.height - from.height) / 2f)
+    }
+
     LaunchedEffect(drawing.fitKey ?: drawing) { userMoved = false; fit() }
+    LaunchedEffect(clear) { autoFit() }
+    OnShortcut { key ->
+        val centre = Offset(canvasSize.width / 2f, canvasSize.height / 2f)
+        when (key) {
+            Shortcut.ZOOM_IN -> { userMoved = true; zoomBy(1.6f, centre); true }
+            Shortcut.ZOOM_OUT -> { userMoved = true; zoomBy(1 / 1.6f, centre); true }
+            Shortcut.FIT -> { userMoved = false; fit(); true }
+            else -> false
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         Canvas(
             Modifier.fillMaxSize()
                 // Fit as soon as the size is known, so the first frame drawn already shows the whole survey.
-                .onSizeChanged { if (it != canvasSize) { val wider = it.width != canvasSize.width; canvasSize = it; if (wider) fit() else autoFit() } }
+                .onSizeChanged { if (it != canvasSize) resized(it) }
+                .wheelZoom { by, at -> userMoved = true; zoomBy(by, at) }
                 .pointerInput(Unit) {
                     // Two fingers move and zoom. One finger moves the plot, or in the 3D view turns it:
                     // across turns it round, up and down tips it.
@@ -507,17 +597,23 @@ private fun PlotCanvas(
                 }
             }
 
-            scaleBar(scale, px, unit, measurer.measure(barLabel(scale, px, unit), smallStyle))
-            if (view == PlotView.PLAN) northArrow(px, measurer.measure("N", labelStyle))
-            drawing.turn?.let { turnGizmo(it, px, measurer, axisStyle, Offset(size.width - 44f * px, 52f * px)) }
+            // Under the menu on a map, clear of whatever floats at the edges.
+            translate(clearLeft, if (frame == PlotFrame.MAP) size.height - clearBottom - infoHeight - 56f * px else clearTop) {
+                scaleBar(scale, px, unit, measurer.measure(barLabel(scale, px, unit), smallStyle))
+            }
+            translate(-clearRight, clearTop) {
+                if (view == PlotView.PLAN) northArrow(px, measurer.measure("N", labelStyle))
+                drawing.turn?.let { turnGizmo(it, px, measurer, axisStyle, Offset(size.width - 44f * px, 52f * px)) }
+            }
         }
 
-        Box(Modifier.align(Alignment.BottomStart).padding(10.dp).padding(end = 64.dp).onSizeChanged {
+        // Room at the right for the zoom buttons; on a wide screen the notes keep a readable line length.
+        Box(Modifier.align(Alignment.BottomStart).padding(clear).padding(10.dp).padding(end = Field.touch + 8.dp).widthIn(max = 560.dp).onSizeChanged {
             if (it.height != infoHeight) { infoHeight = it.height; autoFit() }
         }) { info() }
 
-        Column(
-            Modifier.align(Alignment.BottomEnd).padding(8.dp),
+        if (frame != PlotFrame.GLANCE) Column(
+            Modifier.align(Alignment.BottomEnd).padding(clear).padding(8.dp),
         ) {
             val centre = Offset(canvasSize.width / 2f, canvasSize.height / 2f)
             ZoomButtons({ userMoved = true; zoomBy(1.6f, centre) }, { userMoved = true; zoomBy(1 / 1.6f, centre) }, { userMoved = false; fit() })
@@ -595,7 +691,7 @@ private fun LrudEditor(station: String, typed: Lrud?, estimate: Lrud?, unit: Str
         verticalAlignment = Alignment.Bottom) {
         listOf("L", "R", "U", "D").forEachIndexed { k, label ->
             var focused by remember { mutableStateOf(false) }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(label, style = MaterialTheme.typography.labelSmall, color = Field.muted)
                 BasicTextField(
                     value = texts[k],
@@ -609,7 +705,7 @@ private fun LrudEditor(station: String, typed: Lrud?, estimate: Lrud?, unit: Str
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal,
                         imeAction = if (k < 3) ImeAction.Next else ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { commit(); focus.clearFocus() }),
-                    modifier = Modifier.size(width = 58.dp, height = 44.dp)
+                    modifier = Modifier.widthIn(max = 58.dp).fillMaxWidth().height(Field.button.coerceAtLeast(44.dp))
                         .border(1.dp, if (focused) Field.accent else Field.line, RoundedCornerShape(6.dp))
                         .onFocusChanged { f -> if (focused && !f.isFocused) commit(); focused = f.isFocused },
                     decorationBox = { inner ->

@@ -29,6 +29,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cavesurvey.core.Backsights
@@ -53,21 +59,28 @@ import cavesurvey.core.SurveyInfo
 import cavesurvey.core.Extend
 import cavesurvey.core.plot.ExtendedProfile
 import cavesurvey.core.ShotExtend
+import cavesurvey.core.store.SurveyFolder
 import cavesurvey.core.survex.CavernLayout
 
-/**
- * The shot list. On the Tab Active2 held sideways (about 960 dp wide) the list and the
- * controls sit side by side; held upright, or on a phone, the controls move below the list.
- */
+/** What a shot screen shows of the open survey, worked out once per change. */
+class ShotView(
+    val survey: SurveyFolder,
+    val shots: List<Shot>,
+    val pending: Int,
+    val facts: ShotListFacts,
+    /** Which way each leg runs on the extended profile. */
+    val extends: Map<Long, ShotExtend>,
+) {
+    val unit: String get() = survey.info.lengthUnit
+}
+
 @Composable
-fun ShotListScreen(model: AppModel) {
-    val survey = model.survey ?: return
+fun rememberShotView(model: AppModel, survey: SurveyFolder): ShotView {
     // Read the revision so the screen redraws after every save.
-    val shots = remember(model.revision) { survey.shots }
-    val pending = remember(model.revision) { survey.pendingCount }
+    val shots = remember(survey, model.revision) { survey.shots }
+    val pending = remember(survey, model.revision) { survey.pendingCount }
     val many = shots.size >= MANY_SHOTS
     val facts = rememberWorkedOut(many, ShotListFacts.NONE, model.revision) { ShotListFacts.of(survey.info, shots) }
-    val next = facts.next
     // Which way each leg runs on the extended profile, worked out the way the sketch does it.
     val survex = model.survex
     val extends = rememberWorkedOut(many, emptyMap<Long, ShotExtend>(), model.revision, survex) {
@@ -76,29 +89,90 @@ fun ShotListScreen(model: AppModel) {
             ExtendedProfile.shotDirections(ExtendedProfile.unfold(layout, shots), shots)
         }.getOrDefault(emptyMap())
     }
-    val onExtend: (Shot, Extend?) -> Unit = { shot, e -> model.setExtend(shot, e) }
-    var adding by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<Shot?>(null) }
-    var renaming by remember { mutableStateOf<ShotRow.Leg?>(null) }
-    var exporting by remember { mutableStateOf(false) }
-    var details by remember { mutableStateOf(false) }
-    val unit = survey.info.lengthUnit
+    return remember(survey, shots, pending, facts, extends) { ShotView(survey, shots, pending, facts, extends) }
+}
+
+/** Which of the shot list's dialogs is open. Every look's shot screen has the same ones. */
+class ShotDialogs {
+    var adding by mutableStateOf(false)
+    var editing by mutableStateOf<Shot?>(null)
+    var renaming by mutableStateOf<ShotRow.Leg?>(null)
+    var exporting by mutableStateOf(false)
+    var details by mutableStateOf(false)
+}
+
+@Composable
+fun ShowShotDialogs(model: AppModel, view: ShotView, open: ShotDialogs) {
+    val survey = view.survey
+    val next = view.facts.next
+    if (open.exporting) ExportDialog(survey, model.survex) { open.exporting = false }
+    if (open.details) DetailsDialog(survey.info, onDismiss = { open.details = false }) { info ->
+        open.details = false
+        model.updateDetails(info)
+    }
+    if (open.adding) {
+        ShotDialog(initial = null, suggestedFrom = next.first, suggestedTo = next.second,
+            onDismiss = { open.adding = false },
+            onSave = { r -> open.adding = false; model.addManual(r.from, r.to, r.distance, r.azimuth, r.clino, r.comment) },
+            lengthUnit = view.unit)
+    }
+    open.renaming?.let { leg ->
+        LegRenameDialog(leg, onDismiss = { open.renaming = null }) { from, to ->
+            open.renaming = null
+            model.editAll(leg.shots.map { it.id }, mapOf("from" to from, "to" to to))
+        }
+    }
+    open.editing?.let { shot ->
+        ShotDialog(initial = shot, suggestedFrom = shot.from ?: "", suggestedTo = shot.to ?: "",
+            onDismiss = { open.editing = null },
+            onSave = { r -> open.editing = null; changesFor(shot, r).takeIf { it.isNotEmpty() }?.let { model.edit(shot.id, it) } },
+            onDelete = { open.editing = null; model.delete(shot.id) },
+            onRestore = { open.editing = null; model.restore(shot.id) },
+            lengthUnit = view.unit)
+    }
+}
+
+/** What went wrong or was just done, and changes the disk hasn't taken yet. */
+@Composable
+fun ShotNotices(model: AppModel, pending: Int, side: Dp = 12.dp) {
+    model.notice?.let { msg ->
+        Row(Modifier.padding(horizontal = side).clickable { model.notice = null }) { Notice(msg) }
+    }
+    if (pending > 0) {
+        Row(Modifier.padding(horizontal = side)) {
+            Notice("${plural(pending, "change")} on screen not saved yet. Free some space, then tap Retry saving.")
+        }
+        BigButton("Retry saving", { model.retry() }, modifier = Modifier.padding(horizontal = side), primary = true)
+    }
+}
+
+/**
+ * The classic shot list. On the Tab Active2 held sideways (about 960 dp wide) the list and the
+ * controls sit side by side; held upright, or on a phone, the controls move below the list.
+ */
+@Composable
+fun ShotListScreen(model: AppModel) {
+    val survey = model.survey ?: return
+    val v = rememberShotView(model, survey)
+    val facts = v.facts
+    val next = facts.next
+    val dialogs = remember { ShotDialogs() }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 720.dp
         val tools: @Composable () -> Unit = {
             // Icons in place of words; holding one shows its name.
-            IconTool(ShotListIcons.addShot, "Add a shot", { adding = true })
+            IconTool(ShotListIcons.addShot, "Add a shot", { dialogs.adding = true })
             IconTool(ShotListIcons.lineplot, "Lineplot", { model.openPlot() })
             IconTool(ShotListIcons.sketch, "Sketch", { model.openSketch() })
-            IconTool(ShotListIcons.export, "Export", { exporting = true })
+            IconTool(ShotListIcons.export, "Export", { dialogs.exporting = true })
             if (wide) IconTool(ShotListIcons.stats, "Statistics", { model.openSurveyStats() })
             SplayToggle(model.showSplays, facts.splays) { model.toggleSplays() }
         }
         // Upright Stats sits in the top bar, beside Details.
         val stats: @Composable () -> Unit = { IconTool(ShotListIcons.stats, "Statistics", { model.openSurveyStats() }) }
         Column(Modifier.fillMaxSize()) {
-            Header(survey.info.name, facts, pending, onBack = { model.closeSurvey() }, onDetails = { details = true },
+            Header(survey.info.name, facts, v.pending, onBack = { model.closeSurvey() }, onDetails = { dialogs.details = true },
                 tools = if (wide) tools else stats, instrument = { InstrumentButton(model.instrument) })
             if (!wide) {
                 // Upright the toolbar gets its own row, with the next leg at its end.
@@ -114,18 +188,10 @@ fun ShotListScreen(model: AppModel) {
                 }
                 HorizontalDivider(color = Field.line)
             }
-            model.notice?.let { msg ->
-                Row(Modifier.padding(horizontal = 12.dp).clickable { model.notice = null }) { Notice(msg) }
-            }
-            if (pending > 0) {
-                Row(Modifier.padding(horizontal = 12.dp)) {
-                    Notice("${plural(pending, "change")} on screen not saved yet. Free some space, then tap Retry saving.")
-                }
-                BigButton("Retry saving", { model.retry() }, modifier = Modifier.padding(horizontal = 12.dp), primary = true)
-            }
+            ShotNotices(model, v.pending)
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
-                    ShotTable(shots.isEmpty(), facts, model.showSplays, extends, onExtend, Modifier.weight(1f).fillMaxHeight(), wide = true, unit = unit, onRenameLeg = { renaming = it }) { editing = it }
+                    ShotTable(model, v, dialogs, Modifier.weight(1f).fillMaxHeight(), wide = true)
                     Column(
                         Modifier.width(280.dp).fillMaxHeight().background(Field.panel)
                             .verticalScroll(rememberScrollState()).padding(12.dp),
@@ -136,7 +202,7 @@ fun ShotListScreen(model: AppModel) {
                     }
                 }
             } else {
-                ShotTable(shots.isEmpty(), facts, model.showSplays, extends, onExtend, Modifier.weight(1f).fillMaxWidth(), wide = false, unit = unit, onRenameLeg = { renaming = it }) { editing = it }
+                ShotTable(model, v, dialogs, Modifier.weight(1f).fillMaxWidth(), wide = false)
                 Column(Modifier.fillMaxWidth().background(Field.panel).padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SurvexStrip(model)
@@ -144,32 +210,7 @@ fun ShotListScreen(model: AppModel) {
             }
         }
     }
-
-    if (exporting) ExportDialog(survey, model.survex) { exporting = false }
-    if (details) DetailsDialog(survey.info, onDismiss = { details = false }) { info ->
-        details = false
-        model.updateDetails(info)
-    }
-    if (adding) {
-        ShotDialog(initial = null, suggestedFrom = next.first, suggestedTo = next.second,
-            onDismiss = { adding = false },
-            onSave = { r -> adding = false; model.addManual(r.from, r.to, r.distance, r.azimuth, r.clino, r.comment) },
-            lengthUnit = unit)
-    }
-    renaming?.let { leg ->
-        LegRenameDialog(leg, onDismiss = { renaming = null }) { from, to ->
-            renaming = null
-            model.editAll(leg.shots.map { it.id }, mapOf("from" to from, "to" to to))
-        }
-    }
-    editing?.let { shot ->
-        ShotDialog(initial = shot, suggestedFrom = shot.from ?: "", suggestedTo = shot.to ?: "",
-            onDismiss = { editing = null },
-            onSave = { r -> editing = null; changesFor(shot, r).takeIf { it.isNotEmpty() }?.let { model.edit(shot.id, it) } },
-            onDelete = { editing = null; model.delete(shot.id) },
-            onRestore = { editing = null; model.restore(shot.id) },
-            lengthUnit = unit)
-    }
+    ShowShotDialogs(model, v, dialogs)
 }
 
 /** What the shot list shows that takes a pass over every shot, worked out together once per change. */
@@ -238,7 +279,7 @@ private fun Header(name: String, facts: ShotListFacts, pending: Int, onBack: () 
  * in its corner so they aren't forgotten.
  */
 @Composable
-private fun SplayToggle(shown: Boolean, splays: Int, onToggle: () -> Unit) {
+fun SplayToggle(shown: Boolean, splays: Int, onToggle: () -> Unit) {
     if (shown) IconTool(ShotListIcons.splays, "Splays shown: tap to hide", onToggle, on = true, solid = false)
     else IconTool(ShotListIcons.splaysHidden, "${plural(splays, "splay")} hidden: tap to show", onToggle,
         badge = if (splays == 0) null else if (splays > 99) "99+" else "$splays")
@@ -248,22 +289,65 @@ private fun SplayToggle(shown: Boolean, splays: Int, onToggle: () -> Unit) {
  * Between toolbar icons. Each 40 dp icon already has a 48 dp tap area, so they sit 52 dp
  * apart: close, but no glove touches two.
  */
-private val TOOL_GAP = 4.dp
+internal val TOOL_GAP = 4.dp
 
 /** The shot numbers: smaller than body text, so more of the survey fits on the screen. */
 @Composable
-private fun shotText() = MaterialTheme.typography.bodyMedium
+private fun shotText() = MaterialTheme.typography.bodyMedium.copy(fontSize = LocalFit.current.numbers)
 /** Notes under a shot. */
 @Composable
-private fun noteText() = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp)
+private fun noteText() = MaterialTheme.typography.bodySmall.copy(fontSize = Field.look.numbers * 0.8f)
 
-private val columns = listOf(0.9f, 0.9f, 1.1f, 1.1f, 1.0f)
+/** How the table fits its window: the columns' shares of the width, and the size of what is in them. */
+private class TableFit(val columns: List<Float>, val numbers: TextUnit)
+private val LocalFit = compositionLocalOf { TableFit(evenColumns, 15.sp) }
+private val columns @Composable get() = LocalFit.current.columns
+
+/**
+ * The usual columns at the look's size where everything fits in them. Otherwise (long station
+ * names, a small phone, large text) each column gets the share its longest entry needs, and
+ * all of them get smaller together, so nothing is cut off or broken over two lines.
+ */
+@Composable
+private fun tableFit(shots: List<Shot>, facts: ShotListFacts, width: Dp, wide: Boolean): TableFit {
+    val size = Field.look.numbers
+    val usual = if (size > 15.sp || width < 400.dp) largeColumns else evenColumns
+    val longest = remember(facts) {
+        fun name(of: (Shot) -> String?) = shots.maxOfOrNull { of(it)?.length ?: 1 }?.let { n -> shots.firstNotNullOf { s -> (of(s) ?: "?").takeIf { it.length == n } } } ?: "?"
+        // A name like 1a.12 is as wide as its letters, so the numbers are the widest digits.
+        listOf(name { it.from }, name { it.to }, fmt(shots.maxOfOrNull { it.distance } ?: 0.0, 2), "888.8", "-88.8") to
+            (facts.rows.maxOfOrNull { (it as? ShotRow.Leg)?.shots?.size ?: 0 } ?: 0)
+    }
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.bodyMedium
+    val density = LocalDensity.current
+    // What each column needs at the look's size, with a gap before the next.
+    val needs = remember(longest, size, style, density) {
+        longest.first.mapIndexed { i, t ->
+            val w = measurer.measure(t, style.copy(fontSize = size, fontWeight = if (i < 2) FontWeight.SemiBold else null), maxLines = 1, softWrap = false).size.width
+            val badge = if (i == 1 && longest.second > 0) (30 + 7 * longest.second.toString().length).dp else 0.dp
+            with(density) { w.toDp() } + badge + 6.dp
+        }
+    }
+    val room = width - 32.dp - EXTEND_WIDTH
+    val each = room / (usual.sum() + if (wide) NOTE_WEIGHT else 0f)
+    if (needs.indices.all { needs[it] <= each * usual[it] }) return TableFit(usual, size)
+    // The shots under an opened leg are set in by 12 dp.
+    val sum = needs.fold(0.dp) { a, n -> a + n }
+    val forNumbers = (if (wide) each * usual.sum() else room) - 12.dp
+    val shares = needs.map { it / sum * usual.sum() }
+    return TableFit(shares, size * (forNumbers / sum).coerceIn(0.6f, 1f))
+}
+
+private val evenColumns = listOf(0.9f, 0.9f, 1.1f, 1.1f, 1.0f)
+/** With larger numbers the to-station needs more room for the ×3 beside it, and the from-station less. */
+private val largeColumns = listOf(0.8f, 1.2f, 1.1f, 1.05f, 0.95f)
 /** Sideways there is room for notes beside the numbers, which keeps rows short. */
 private const val NOTE_WEIGHT = 2.6f
 /** The extended profile arrow's column: narrow, but wide enough to tap with gloves. */
 private val EXTEND_WIDTH = 44.dp
 /** The numbers' height when a note follows on the line below. */
-private val NOTE_ROW = 24.dp
+private val noteRow get() = Field.row * 0.75f
 
 /** One line of the table: a shot or a whole leg, a shot under an opened leg, or the opened leg's Rename button. */
 private sealed class TableLine(val key: Any) {
@@ -272,10 +356,21 @@ private sealed class TableLine(val key: Any) {
     class Rename(val leg: ShotRow.Leg) : TableLine("rename-${leg.key}")
 }
 
+/**
+ * The shots as a table, one row each: the stations, length, bearing, inclination and extended
+ * profile arrow, and with [wide] the note beside them rather than under. The rows' height and the size
+ * of the numbers are the look's.
+ */
 @Composable
-private fun ShotTable(noShots: Boolean, facts: ShotListFacts, showSplays: Boolean, extends: Map<Long, ShotExtend>,
-                      onExtend: (Shot, Extend?) -> Unit, modifier: Modifier, wide: Boolean, unit: String,
-                      onRenameLeg: (ShotRow.Leg) -> Unit, onTap: (Shot) -> Unit) {
+fun ShotTable(model: AppModel, view: ShotView, dialogs: ShotDialogs, modifier: Modifier, wide: Boolean) {
+    val facts = view.facts
+    val unit = view.unit
+    val extends = view.extends
+    val noShots = view.shots.isEmpty()
+    val showSplays = model.showSplays
+    val onExtend: (Shot, Extend?) -> Unit = { shot, e -> model.setExtend(shot, e) }
+    val onRenameLeg: (ShotRow.Leg) -> Unit = { dialogs.renaming = it }
+    val onTap: (Shot) -> Unit = { dialogs.editing = it }
     val state = rememberLazyListState()
     val backsights = facts.backsights
     // A leg taken as several shots shows as one row; tap it to see the shots behind it.
@@ -297,13 +392,15 @@ private fun ShotTable(noShots: Boolean, facts: ShotListFacts, showSplays: Boolea
     }
     // Go to the newest shot when one arrives; an edit or a delete leaves the list where it is.
     LaunchedEffect(facts.shots, showSplays) { if (lines.isNotEmpty()) state.scrollToItem(lines.size - 1) }
-    Column(modifier) {
+    BoxWithConstraints(modifier) { CompositionLocalProvider(LocalFit provides tableFit(view.shots, facts, maxWidth, wide)) { Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
+            // The headings stay small in every look: they are read once, the numbers all day.
+            val heading = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp)
             listOf("FROM", "TO", "DIST ${Lengths.short(unit)}", "AZI °", "INC °").forEachIndexed { i, h ->
-                Text(h, Modifier.weight(columns[i]), style = MaterialTheme.typography.labelMedium, color = Field.muted,
+                Text(h, Modifier.weight(columns[i]), style = heading, maxLines = 1, softWrap = false, color = Field.muted,
                     textAlign = if (i >= 2) TextAlign.End else TextAlign.Start)
             }
-            Text("EXT", Modifier.width(EXTEND_WIDTH), style = MaterialTheme.typography.labelMedium, color = Field.muted,
+            Text("EXT", Modifier.width(EXTEND_WIDTH), style = heading, color = Field.muted,
                 textAlign = TextAlign.Center)
             if (wide) Text("NOTE", Modifier.weight(NOTE_WEIGHT).padding(start = 20.dp),
                 style = MaterialTheme.typography.labelMedium, color = Field.muted)
@@ -334,7 +431,7 @@ private fun ShotTable(noShots: Boolean, facts: ShotListFacts, showSplays: Boolea
                 }
             }
         }
-    }
+    } } }
 }
 
 /** A leg taken as several shots: their average, with how many shots and a marker to open them. */
@@ -367,7 +464,7 @@ private fun LegLine(leg: ShotRow.Leg, wide: Boolean, unit: String, expanded: Boo
                         // "×3", and an arrow showing whether the shots are open.
                         Text("×${leg.shots.size} ${if (expanded) "▾" else "▸"}",
                             Modifier.background(Field.surface, RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-                            style = MaterialTheme.typography.labelMedium, color = Field.accent, maxLines = 1)
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = fixed(12)), color = Field.accent, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -425,13 +522,13 @@ private fun ShotRowLayout(wide: Boolean, note: String, noteColor: androidx.compo
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(modifier), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(columns.sum()), verticalArrangement = Arrangement.Center) {
             // With a note under them the numbers need less height; the note makes up the rest.
-            Row(Modifier.fillMaxWidth().heightIn(min = if (noteBelow) NOTE_ROW else minHeight),
+            Row(Modifier.fillMaxWidth().heightIn(min = if (noteBelow) noteRow else minHeight),
                 verticalAlignment = Alignment.CenterVertically, content = numbers)
             if (noteBelow) Text(note, Modifier.padding(bottom = 3.dp),
                 style = noteText(), color = noteColor)
         }
         // With a note below, the arrow lines up with the numbers rather than the middle of the row.
-        extend(if (noteBelow) NOTE_ROW else minHeight)
+        extend(if (noteBelow) noteRow else minHeight)
         if (wide) Text(note, Modifier.weight(NOTE_WEIGHT).padding(start = 20.dp), color = noteColor,
             style = noteText(), maxLines = 2)
     }
