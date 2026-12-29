@@ -2,7 +2,14 @@ package cavesurvey.app
 
 import android.content.Context
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -25,6 +32,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
+import java.time.Duration
 import java.time.LocalDate
 
 /** Radial is the look the app opens in, and its Surveys screen does all that the toolbar did. */
@@ -90,13 +99,49 @@ class RadialStartTest {
         pick("Statistics"); assertEquals(Screen.AllStats, model.screen)
     }
 
+    /** The Compose parts of a window, found without waiting for anything to come to rest. */
+    private fun parts(v: View): List<ViewRootForTest> = when (v) {
+        is ViewRootForTest -> listOf(v)
+        is ViewGroup -> (0 until v.childCount).flatMap { parts(v.getChildAt(it)) }
+        else -> emptyList()
+    }
+    private fun ViewRootForTest.words() = semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).flatMap { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
+
+    /**
+     * What a form opened by [open] does once it is up. A form over a screen doesn't always count as idle in these
+     * tests, though nothing moves, so this doesn't wait for idle: it runs a second and then counts what
+     * still happens in the next one. A form that kept laying itself out would run a battery down.
+     */
+    private fun formAfter(open: () -> Unit): Pair<List<String>, Int> {
+        ShadowDialog.reset()
+        open()
+        fun frame() { compose.mainClock.advanceTimeByFrame(); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
+        repeat(60) { frame() }
+        val form = ShadowDialog.getLatestDialog()
+        assertTrue("a form is open", form != null && form.isShowing)
+        var busy = 0
+        val window = form.window!!.decorView
+        window.viewTreeObserver.addOnGlobalLayoutListener { busy++ }
+        window.viewTreeObserver.addOnDrawListener { busy++ }
+        val writes = Snapshot.registerApplyObserver { changed, _ -> if (changed.isNotEmpty()) busy++ }
+        repeat(60) { frame() }
+        writes.dispose()
+        return (parts(window).flatMap { it.words() } to busy).also { form.dismiss() }
+    }
+
     @Test
     fun aNewSurveyIsStraightUp() {
         val model = surveys(0)
         Field.look = Looks.RADIAL
         compose.setContent { FieldTheme { SurveyListScreen(model) } }
         assertTrue("an empty list says where to start", shown("Tap the round button and then New"))
-        pick("New survey"); assertTrue("the form opened", shown("Create"))
+        button("Surveys menu").performClick(); compose.waitForIdle()
+        val ring = button("New survey").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        val (words, busy) = formAfter { ring.performClick() }
+        assertTrue("the form opened: $words", "New survey" in words && "Create" in words)
+        // A text field's cursor blinks twice a second; something going round would do it at every one of the 60 frames.
+        assertTrue("the form comes to rest: $busy layouts, drawings and changes in a second", busy <= 12)
     }
 
     @Test
