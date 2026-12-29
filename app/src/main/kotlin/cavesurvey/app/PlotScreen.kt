@@ -150,8 +150,16 @@ private class Drawing(
     val fitKey: Any? = null,
     /** The turn this was drawn at, for the compass axes; null for the plan and extended profile. */
     val turn: Turn? = null,
+    /** The legs with their own place in this view, where a leg isn't simply drawn from station to station. */
+    private val placed: Map<Set<String>, FloatArray> = emptyMap(),
 ) {
     fun station(i: Int) = Offset(stations[2 * i], stations[2 * i + 1])
+
+    /** Where the leg between [a] and [b] is drawn; nothing when it isn't. */
+    fun leg(a: String, b: String): FloatArray = placed[setOf(a, b)] ?: run {
+        val i = names.indexOf(a); val j = names.indexOf(b)
+        if (i < 0 || j < 0) FloatArray(0) else floatArrayOf(stations[2 * i], stations[2 * i + 1], stations[2 * j], stations[2 * j + 1])
+    }
 }
 
 /** Collects points as plain numbers, the way the screen draws them, with nothing made per point. */
@@ -285,6 +293,12 @@ fun PlotScreen(
         }
     }
 
+    // The leg most likely wrong in each badly closing loop is drawn red.
+    val bad = rememberBadLoops(model)
+    val wrong = remember(drawing, bad) {
+        drawing?.let { d -> bad.mapNotNull { it.suspects.firstOrNull() }.map { d.leg(it.from, it.to) }.fold(FloatArray(0)) { a, b -> a + b } } ?: FloatArray(0)
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize().testTag(PLOT_TAG)) {
         val wide = maxWidth >= 720.dp
         Column(Modifier.fillMaxSize()) {
@@ -335,7 +349,7 @@ fun PlotScreen(
                     failure != null -> Message("The plot could not be drawn (${failure.message}). Your shots are not affected.")
                     drawing == null || drawing.names.isEmpty() ->
                         Message("No shots to draw yet. Add a leg on the shot list and it shows here.")
-                    else -> PlotCanvas(drawing, view, showSplays, showLabels, selected, { selected = it }, unit, clear, frame, keys, controls,
+                    else -> PlotCanvas(drawing, view, showSplays, showLabels, selected, { selected = it }, unit, clear, frame, keys, controls, wrong,
                         onTurn = { dx, dy ->
                             spin = false
                             turnFacing = normalizeBearing((turnFacing ?: shownFacing) + dx)
@@ -343,12 +357,16 @@ fun PlotScreen(
                         },
                         info = {
                             // Over a map only a picked station says anything: the hints would cover it.
-                            if (bars || selected != null) InfoPanel(plot!!, view, selected, unit) { station ->
+                            if (bars || selected != null) InfoPanel(plot!!, view, selected, unit, bad.isNotEmpty() && selected == null, {
+                                BadLoopNote(bad.first(), survey.info, others = false, model::showShotsAt)
+                            }) { station ->
                                 LrudEditor(station, typedLruds[station], sizes?.estimated?.get(station), unit) {
                                     model.setLrud(station, it)
                                 }
                                 BigButton("Shots at $station", { model.showShotsAt(ShotsAt(station)) })
-                            }
+                            } else if (bad.isNotEmpty() && frame != PlotFrame.GLANCE) Column(
+                                Modifier.background(Field.panel.copy(alpha = 0.92f), RoundedCornerShape(Field.corner)).padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) { BadLoopNote(bad.first(), survey.info, others = false, model::showShotsAt) }
                         })
                 }
                 if (frame == PlotFrame.MAP) Column(Modifier.align(Alignment.TopStart).padding(clear).padding(8.dp),
@@ -478,6 +496,8 @@ private fun PlotCanvas(
     frame: PlotFrame,
     keys: Boolean,
     controls: ViewControls,
+    /** Legs to draw red, four numbers each. */
+    wrong: FloatArray,
     /** Called as one finger drags the 3D view: degrees to turn the bearing and the tilt by. */
     onTurn: (Double, Double) -> Unit,
     info: @Composable () -> Unit,
@@ -632,6 +652,7 @@ private fun PlotCanvas(
                 val dash = 8f * px / scale
                 drawNumbers(PointMode.Lines, drawing.closers, Field.accent, 2f * px / scale, StrokeCap.Butt, paint,
                     PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
+                drawNumbers(PointMode.Lines, wrong, Field.danger, 5f * px / scale, round, paint)
                 drawNumbers(PointMode.Points, drawing.stations, Field.accent, 9f * px / scale, round, paint)
             }
 
@@ -696,6 +717,8 @@ private fun PlotCanvas(
 
 @Composable
 private fun InfoPanel(plot: PlotData, view: PlotView, selected: String?, unit: String,
+                      /** A loop closes badly: [badLoop] says so in place of the plain line about the miss. */
+                      bad: Boolean, badLoop: @Composable () -> Unit,
                       lrud: @Composable (String) -> Unit) {
     val layout = plot.layout
     val u = Lengths.short(unit)
@@ -709,7 +732,7 @@ private fun InfoPanel(plot: PlotData, view: PlotView, selected: String?, unit: S
                 "${len(abs(s.at.z), 1)} $u ${if (s.at.z >= 0) "above" else "below"} station $o")
         }
         val worst = layout.misclosures.maxByOrNull { it.relative }
-        if (worst != null) {
+        if (worst != null && !bad) {
             val others = layout.misclosures.size - 1
             add("Loop ${worst.from}–${worst.to} misses by ${len(worst.error.length, 2)} $u " +
                 "(${fmt(worst.relative * 100, 1)}%)" + if (others > 0) ", and ${plural(others, "other loop")}" else "")
@@ -729,6 +752,7 @@ private fun InfoPanel(plot: PlotData, view: PlotView, selected: String?, unit: S
         Modifier.background(Field.panel.copy(alpha = 0.92f), RoundedCornerShape(Field.corner)).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        if (bad) badLoop()
         lines.forEachIndexed { i, line ->
             Text(line, style = MaterialTheme.typography.bodySmall,
                 color = if (i == 0 && selected != null) Field.text else Field.muted)
@@ -863,7 +887,8 @@ private fun profileDrawing(d: PlotData): Drawing {
     val splays = PointNumbers()
     for (s in p.splays) { splays.add(s.start.s, s.start.z); splays.add(s.end.s, s.end.z) }
     val at = stations.toArray(); val shots = splays.toArray(); val loops = closers.toArray()
-    return Drawing(p.stations.keys.toList(), at, legs.toArray(), FloatArray(0), loops, shots, bounds(at, shots, loops), d.layout.origin)
+    return Drawing(p.stations.keys.toList(), at, legs.toArray(), FloatArray(0), loops, shots, bounds(at, shots, loops), d.layout.origin,
+        placed = p.legs.filter { it.closesLoop }.associate { setOf(it.from, it.to) to floatArrayOf(it.start.s.toFloat(), it.start.z.toFloat(), it.end.s.toFloat(), it.end.z.toFloat()) })
 }
 
 /**

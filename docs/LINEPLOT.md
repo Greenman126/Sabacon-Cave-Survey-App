@@ -16,6 +16,21 @@ to the survey folder.
 - A loop that doesn't close is reported under the plot with its miss (in the survey's unit, feet or metres) and percent.
   In the profile, the leg that closes a loop is drawn dashed from one end.
 
+## A loop that closes badly
+
+Where a loop misses by more than about three times what the instruments' usual errors would give it,
+the app looks for the one leg that could be behind it (`cavesurvey.core.plot.Blunders`). Each leg of the loop is tried with
+another length, another bearing, another slope, named backwards, and ending at another station; the leg that would close the
+loop best is drawn red and named, with what it reads and what would close it: "Check 4 → 9:
+bearing reads 102.7°, 11.7° would close the loop." **Shots 4 → 9** opens that leg's shots. The strip under the shot
+list names it too, and a tap there lists the next likeliest legs.
+
+- It only points. Nothing is changed or left out, and the lineplot stays as Survex works it out.
+- A leg that is also in a loop that closes well isn't blamed.
+- Legs that run side by side can explain the same miss, so more than one may be named.
+- In made-up caves with one mistake planted, the leg named first was the wrong one about nine times
+  in ten, and one of the three named was nearly every time. With two mistakes in a loop it says that no single leg explains it.
+
 ## Projected profile
 
 The survey seen from the side, looking along one compass bearing, as Survex and Therion draw an
