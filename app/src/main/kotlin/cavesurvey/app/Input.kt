@@ -8,7 +8,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.pow
 
@@ -40,6 +43,13 @@ enum class Shortcut(val label: String, val key: Int, val ctrl: Boolean = false) 
         }
     }
 }
+
+/**
+ * Whether a pen's side button is held, for an event from a pen. Compose counts Android's first pen
+ * button as a primary one and the second as a secondary, so either means a button is down; the tip
+ * alone sets none (see Android's MotionEvent.BUTTON_PRIMARY).
+ */
+val PointerEvent.penButton: Boolean get() = buttons.isPrimaryPressed || buttons.isSecondaryPressed
 
 /**
  * A Samsung S Pen with its side button held sends actions of its own (211 down, 212 up, 213 move,

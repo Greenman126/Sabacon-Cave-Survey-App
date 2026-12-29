@@ -528,7 +528,9 @@ before dragging anyway (131 ms on average, spread 71; 14 of 789 over half a seco
 250 ms would take 19 strokes out of 300, after 333 ms 5, and after 500 ms up to 5. A two-finger tap, a right
 click and the pen's side button take none: all three did nothing, or only worked as drags, before.
 
-**Found on the way.** Samsung's S Pen sends made-up actions while its side button is held, which
-Compose doesn't know, so the side button's eraser may never have worked on a Samsung tablet. They are now turned
-into the ordinary ones (`plainPen`). Reports of the same in other apps say the button's touches arrive as unknown
-actions; the numbers used are Samsung's own as far as known, and need a try on a real pen.
+**Found on the way: the pen's side button never erased.** Sent as Android sends it, a pen with its
+side button held only drew: Compose counts that button as a primary one, and the sketch asked for a
+secondary one. Fixed in every look (`penButton`), and `RingUseTest` holds the button down and drags.
+Samsung's S Pen may also send made-up actions while the button is held, which Compose doesn't know;
+they are turned into the ordinary ones (`plainPen`). Reports of the same in other apps say only that the
+actions are unknown ones, so the numbers used (211 to 214) need a try on a real pen.

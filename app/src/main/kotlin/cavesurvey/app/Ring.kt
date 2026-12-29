@@ -128,6 +128,8 @@ private const val TWO_FINGER_TAP_MS = 300L
 private val PUCK_BOX = 56.dp
 private val PUCK = 44.dp
 private val PUCK_EDGE = 8.dp
+/** What a flick picks shows this far above the round button's middle, clear of the finger that flicks. */
+private val SAID_ABOVE = 128.dp
 
 /**
  * [content] over the whole window, with [pucks] in its bottom corners and the open ring over it.
@@ -257,7 +259,7 @@ private fun PuckButton(state: RingState, puck: Puck, buttons: List<RingButton>, 
     val said = state.said?.takeIf { it.first == puck.ring }?.second
     LaunchedEffect(state.said) { if (state.said?.first == puck.ring) { delay(1200); state.said = null } }
     val words = flying ?: said
-    if (words != null && state.open == null) Box(Modifier.offset(if (puck.left) PUCK_EDGE else w - PUCK_EDGE - 200.dp, y - PUCK_BOX / 2 - 44.dp).width(200.dp),
+    if (words != null && state.open == null) Box(Modifier.offset(if (puck.left) PUCK_EDGE else w - PUCK_EDGE - 200.dp, y - SAID_ABOVE).width(200.dp),
         contentAlignment = if (puck.left) Alignment.CenterStart else Alignment.CenterEnd) {
         Text(words, Modifier.background(Field.raised, RoundedCornerShape(16.dp)).border(1.dp, Field.accent, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 5.dp),
             style = MaterialTheme.typography.labelLarge, color = Field.text, maxLines = 1)
@@ -369,9 +371,9 @@ private fun Modifier.asksForRing(state: RingState, ring: String?): Modifier = po
         val wasOpen = state.open != null
         if (wasOpen) state.close()
         val buttons = currentEvent.buttons
-        val side = buttons.isSecondaryPressed && when (down.type) {
-            PointerType.Mouse -> !buttons.isPrimaryPressed
-            PointerType.Stylus -> true
+        val side = when (down.type) {
+            PointerType.Mouse -> buttons.isSecondaryPressed && !buttons.isPrimaryPressed
+            PointerType.Stylus -> currentEvent.penButton
             else -> false
         }
         val from = LinkedHashMap<PointerId, Offset>()

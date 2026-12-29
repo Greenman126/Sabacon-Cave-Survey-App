@@ -60,7 +60,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
-import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
@@ -658,7 +657,7 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
                             val ch = pressed.first()
                             if (!ch.positionChanged()) continue
                             // The S Pen's side button erases while held.
-                            if (stylus && event.buttons.isSecondaryPressed && mode == SketchMode.DRAW) {
+                            if (stylus && event.penButton && mode == SketchMode.DRAW) {
                                 mode = SketchMode.ERASE; pts.clear(); stroke = emptyList(); session.penDown = false
                                 eraseTo(ch.position)
                             }
