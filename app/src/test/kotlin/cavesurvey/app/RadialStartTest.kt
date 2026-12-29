@@ -108,13 +108,15 @@ class RadialStartTest {
     private fun ViewRootForTest.words() = semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).flatMap { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
 
     /**
-     * What a form opened by [open] does once it is up. A form over a screen doesn't always count as idle in these
-     * tests, though nothing moves, so this doesn't wait for idle: it runs a second and then counts what
-     * still happens in the next one. A form that kept laying itself out would run a battery down.
+     * What a form opened by [open] does once it is up. The New survey form never counts as idle in these tests, in any
+     * look: a layout is marked as still to do, and yet nothing is laid out, drawn or changed. So this doesn't
+     * wait for idle: it runs a second and then counts what still happens in the next one. A form that did
+     * keep laying itself out would run a battery down.
      */
     private fun formAfter(open: () -> Unit): Pair<List<String>, Int> {
         ShadowDialog.reset()
         open()
+        compose.mainClock.autoAdvance = false
         fun frame() { compose.mainClock.advanceTimeByFrame(); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
         repeat(60) { frame() }
         val form = ShadowDialog.getLatestDialog()
@@ -137,7 +139,6 @@ class RadialStartTest {
         assertTrue("an empty list says where to start", shown("Tap the round button and then New"))
         button("Surveys menu").performClick(); compose.waitForIdle()
         val ring = button("New survey").assertIsDisplayed()
-        compose.mainClock.autoAdvance = false
         val (words, busy) = formAfter { ring.performClick() }
         assertTrue("the form opened: $words", "New survey" in words && "Create" in words)
         // A text field's cursor blinks twice a second; something going round would do it at every one of the 60 frames.
