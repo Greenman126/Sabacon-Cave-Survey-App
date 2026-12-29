@@ -56,6 +56,9 @@ data class BadLoop(
 ) {
     val percent: Double get() = if (length > 0) miss / length * 100 else 0.0
 
+    /** Its legs, each from station to station: [stations] ends where it began. */
+    val legs: List<Pair<String, String>> get() = stations.zipWithNext()
+
     /** "Loop 4–9–10–2–3 misses by 12.3 ft (8.2%)"; a long loop only by where it starts and how many legs it has. */
     fun inWords(info: SurveyInfo): String {
         val around = stations.dropLast(1)

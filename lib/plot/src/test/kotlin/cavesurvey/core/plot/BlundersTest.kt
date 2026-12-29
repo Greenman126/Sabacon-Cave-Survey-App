@@ -58,6 +58,8 @@ class BlundersTest {
         assertEquals(wrong[3].azimuth, s.was, 0.01); assertEquals(shots[3].azimuth, s.would, 5.0)
         assertTrue(s.left < bad.miss / 5)
         assertEquals(bad.stations.first(), bad.stations.last()); assertEquals(10, bad.stations.size)
+        // Every leg of the loop and no other, each a leg that was shot: these stand out on the plot.
+        assertEquals(shots.filter { it.isLeg }.map { setOf(it.from!!, it.to!!) }.toSet(), bad.legs.map { setOf(it.first, it.second) }.toSet())
     }
 
     @Test

@@ -10,7 +10,6 @@ import cavesurvey.core.store.RecordResult
 import cavesurvey.core.Shot
 import cavesurvey.core.Extend
 import cavesurvey.core.ShotKind
-import cavesurvey.core.ShotsAt
 import cavesurvey.core.store.SurveyBackup
 import cavesurvey.core.store.SurveyCheck
 import cavesurvey.core.store.SurveyFolder
@@ -80,15 +79,6 @@ class AppModel(
      */
     var showSplays by mutableStateOf(app.showSplays)
         private set
-
-    /** Whether the lineplot is coloured by depth. */
-    var depthColours by mutableStateOf(app.depthColours)
-        private set
-
-    fun toggleDepthColours() {
-        depthColours = !depthColours
-        app.depthColours = depthColours
-    }
 
     fun toggleSplays() {
         showSplays = !showSplays
@@ -417,7 +407,6 @@ class AppModel(
         survey = s
         card.watch(s.folder)
         survex = null
-        looking = null
         revision++
         screen = Screen.Shots
         runSurvex(now = true)
@@ -489,34 +478,11 @@ class AppModel(
     /** Leaves whatever is showing, closing the sketches if it is one, for [to]. */
     private fun show(to: Screen) {
         if (survey == null || screen == to) return
-        looking = null
         if (screen == Screen.Sketch) closeSketch()
         screen = to
     }
 
-    /** The wet screen lock. A window opened again, or turned, is still locked. */
-    val lock = WetLock()
-
-    /** The station (or leg) whose shots the shot list shows alone, picked on the plot; null for the whole list. */
-    var looking by mutableStateOf<ShotsAt?>(null)
-        private set
-
-    /** Opens the shot list on the shots of one station, or of one leg. */
-    fun showShotsAt(at: ShotsAt) {
-        looking = at
-        if (screen != Screen.Shots) { if (screen == Screen.Sketch) closeSketch(); screen = Screen.Shots }
-    }
-
-    fun showAllShots() { looking = null }
-
-    /** The station the plot opens on: the one whose shots were being looked at. */
-    var plotStation: String? = null
-        private set
-
-    fun openPlot() {
-        plotStation = looking?.station
-        show(Screen.Plot)
-    }
+    fun openPlot() = show(Screen.Plot)
 
     fun goToShots() = show(Screen.Shots)
 
@@ -628,7 +594,6 @@ class AppModel(
             checkSurvexFits(s)
             onMain {
                 if (r is RecordResult.Pending) notice = "Not saved yet (${r.error.message}). It is kept on screen and retried."
-                looking = null // so the new shot is seen
                 revision++
                 runSurvex()
             }
@@ -652,7 +617,6 @@ class AppModel(
             notice = "A shot from the instrument isn't saved yet (${r.notSavedReason}). It is kept on screen and " +
                 "retried; the instrument's memory still has it too."
         }
-        looking = null // so the new shot is seen
         revision++
         runSurvex()
     }

@@ -56,7 +56,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -74,15 +73,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import cavesurvey.core.Lrud
-import cavesurvey.core.ShotsAt
 import cavesurvey.core.formats.ExportData
-import cavesurvey.core.plot.DepthBands
 import cavesurvey.core.plot.ExtendedProfile
 import cavesurvey.core.plot.Layout
 import cavesurvey.core.Lengths
@@ -154,15 +152,21 @@ private class Drawing(
     val turn: Turn? = null,
     /** The legs with their own place in this view, where a leg isn't simply drawn from station to station. */
     private val placed: Map<Set<String>, FloatArray> = emptyMap(),
-    /** With colouring by depth: the stations again, sorted into bands of height. */
-    val deep: DeepNumbers? = null,
 ) {
     fun station(i: Int) = Offset(stations[2 * i], stations[2 * i + 1])
 
-    /** Where the leg between [a] and [b] is drawn; nothing when it isn't. */
-    fun leg(a: String, b: String): FloatArray = placed[setOf(a, b)] ?: run {
-        val i = names.indexOf(a); val j = names.indexOf(b)
-        if (i < 0 || j < 0) FloatArray(0) else floatArrayOf(stations[2 * i], stations[2 * i + 1], stations[2 * j], stations[2 * j + 1])
+    private val index by lazy { HashMap<String, Int>(names.size * 2).also { for ((i, n) in names.withIndex()) it[n] = i } }
+
+    /** Where the [legs], each between two stations, are drawn: four numbers for each that is. */
+    fun placesOf(legs: Collection<Pair<String, String>>): FloatArray {
+        val out = PointNumbers()
+        for ((a, b) in legs) {
+            val own = if (placed.isEmpty()) null else placed[setOf(a, b)]
+            if (own != null) { out.add(own[0], own[1]); out.add(own[2], own[3]); continue }
+            val i = index[a] ?: continue; val j = index[b] ?: continue
+            out.add(stations[2 * i], stations[2 * i + 1]); out.add(stations[2 * j], stations[2 * j + 1])
+        }
+        return out.toArray()
     }
 }
 
@@ -170,23 +174,16 @@ private class Drawing(
 private class PointNumbers {
     private var numbers = FloatArray(256)
     private var size = 0
-    fun add(x: Double, y: Double) {
+    fun add(x: Double, y: Double) = add(x.toFloat(), y.toFloat())
+    fun add(x: Float, y: Float) {
         if (size + 2 > numbers.size) numbers = numbers.copyOf(numbers.size * 2)
-        numbers[size++] = x.toFloat(); numbers[size++] = y.toFloat()
+        numbers[size++] = x; numbers[size++] = y
     }
     fun toArray(): FloatArray = numbers.copyOf(size)
 }
 
-/** The stations by the band of depth they are in, a colour each. */
-private class DeepNumbers(val bands: DepthBands) {
-    private val points = Array(bands.count) { PointNumbers() }
-    fun station(x: Double, y: Double, z: Double) = points[bands.of(z)].add(x, y)
-    val stations: List<FloatArray> by lazy { points.map { it.toArray() } }
-}
-
 private class PlotData(val layout: Layout, val profile: Profile) {
     val names: List<String> = layout.stations.keys.toList()
-    val bands: DepthBands = DepthBands.of(layout)
     /** How far the survey reaches from its middle, for keeping turning views on screen. */
     val reach: Reach = Reach.of(layout)
     /** The bearing that sees the cave broadside. */
@@ -257,7 +254,7 @@ fun PlotScreen(
     val controls = remember { ViewControls() }
     var showSplays by remember { mutableStateOf(true) }
     var showLabels by remember { mutableStateOf(true) }
-    var selected by remember { mutableStateOf(initialStation ?: model.plotStation) }
+    var selected by remember { mutableStateOf(initialStation) }
     val plot = data?.getOrNull()
     // Positions are in metres; lengths are shown in the survey's own unit.
     val unit = survey.info.lengthUnit
@@ -295,30 +292,28 @@ fun PlotScreen(
         PlotView.TURN -> Turn(shownTurnFacing, turnTilt)
         else -> null
     }
-    val byDepth = model.depthColours
-    val drawing = remember(plot, view, turn, byDepth) {
+    val drawing = remember(plot, view, turn) {
         plot?.let {
-            val deep = if (byDepth) DeepNumbers(it.bands) else null
             when (view) {
-                PlotView.PLAN -> planDrawing(it.layout, deep)
-                PlotView.PROFILE -> profileDrawing(it, deep)
-                PlotView.PROJECTED, PlotView.TURN -> turnDrawing(it, turn!!, view, deep)
+                PlotView.PLAN -> planDrawing(it.layout)
+                PlotView.PROFILE -> profileDrawing(it)
+                PlotView.PROJECTED, PlotView.TURN -> turnDrawing(it, turn!!, view)
             }
         }
     }
 
-    // The leg most likely wrong in each badly closing loop is drawn red.
+    // Every leg of a loop that closes badly stands out, and the one most likely wrong most of all.
     val bad = rememberBadLoops(model)
-    val wrong = remember(drawing, bad) {
-        drawing?.let { d -> bad.mapNotNull { it.suspects.firstOrNull() }.map { d.leg(it.from, it.to) }.fold(FloatArray(0)) { a, b -> a + b } } ?: FloatArray(0)
-    }
+    val badLegs = remember(bad) { bad.flatMapTo(LinkedHashSet()) { it.legs } }
+    val badLoops = remember(drawing, badLegs) { drawing?.takeIf { badLegs.isNotEmpty() }?.placesOf(badLegs) ?: FloatArray(0) }
+    val toCheck = remember(bad) { bad.mapNotNull { it.suspects.firstOrNull() }.map { it.from to it.to } }
+    val wrong = remember(drawing, toCheck) { drawing?.takeIf { toCheck.isNotEmpty() }?.placesOf(toCheck) ?: FloatArray(0) }
 
     BoxWithConstraints(Modifier.fillMaxSize().testTag(PLOT_TAG)) {
         val wide = maxWidth >= 720.dp
-        val room = maxWidth * 0.68f
         Column(Modifier.fillMaxSize()) {
             val toggles: @Composable (Modifier) -> Unit = { m ->
-                ViewToggles(view, { view = it; selected = null }, showSplays, { showSplays = it }, showLabels, { showLabels = it }, byDepth, model::toggleDepthColours, m)
+                ViewToggles(view, { view = it; selected = null }, showSplays, { showSplays = it }, showLabels, { showLabels = it }, m)
             }
             if (frame == PlotFrame.SCREEN) Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -333,8 +328,7 @@ fun PlotScreen(
                 }
                 if (wide) {
                     Spacer(Modifier.size(8.dp))
-                    // With very large letters the buttons slide along rather than push the name out.
-                    toggles(Modifier.widthIn(max = room).horizontalScroll(rememberScrollState()))
+                    toggles(Modifier)
                 }
             }
             if (frame == PlotFrame.PANE) toggles(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp))
@@ -365,7 +359,7 @@ fun PlotScreen(
                     failure != null -> Message("The plot could not be drawn (${failure.message}). Your shots are not affected.")
                     drawing == null || drawing.names.isEmpty() ->
                         Message("No shots to draw yet. Add a leg on the shot list and it shows here.")
-                    else -> PlotCanvas(drawing, view, showSplays, showLabels, selected, { selected = it }, unit, clear, frame, keys, controls, wrong,
+                    else -> PlotCanvas(drawing, view, showSplays, showLabels, selected, { selected = it }, unit, clear, frame, keys, controls, badLoops, wrong, toCheck.take(3).flatMap { listOf(it.first, it.second) },
                         onTurn = { dx, dy ->
                             spin = false
                             turnFacing = normalizeBearing((turnFacing ?: shownFacing) + dx)
@@ -374,20 +368,19 @@ fun PlotScreen(
                         info = {
                             // Over a map only a picked station says anything: the hints would cover it.
                             if (bars || selected != null) InfoPanel(plot!!, view, selected, unit, bad.isNotEmpty() && selected == null, {
-                                BadLoopNote(bad.first(), survey.info, others = false, model::showShotsAt)
+                                BadLoopNote(bad.first(), survey.info, others = false)
                             }) { station ->
                                 LrudEditor(station, typedLruds[station], sizes?.estimated?.get(station), unit) {
                                     model.setLrud(station, it)
                                 }
-                                BigButton("Shots at $station", { model.showShotsAt(ShotsAt(station)) })
                             } else if (bad.isNotEmpty() && frame != PlotFrame.GLANCE) Column(
                                 Modifier.background(Field.panel.copy(alpha = 0.92f), RoundedCornerShape(Field.corner)).padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)) { BadLoopNote(bad.first(), survey.info, others = false, model::showShotsAt) }
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) { BadLoopNote(bad.first(), survey.info, others = false) }
                         })
                 }
                 if (frame == PlotFrame.MAP) Column(Modifier.align(Alignment.TopStart).padding(clear).padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ViewMenu(view, { view = it; selected = null }, showSplays, { showSplays = it }, showLabels, { showLabels = it }, byDepth, model::toggleDepthColours)
+                    ViewMenu(view, { view = it; selected = null }, showSplays, { showSplays = it }, showLabels, { showLabels = it })
                     val float = Modifier.widthIn(max = 460.dp).background(Field.panel.copy(alpha = 0.9f), RoundedCornerShape(Field.corner)).padding(6.dp)
                     if (view == PlotView.PROJECTED && plot != null) FacingPicker(shownFacing, plot.bestFacing, { facing = it }, { picking = true; pickTouch++ }, float)
                     if (view == PlotView.TURN && plot != null) turnControls(float)
@@ -420,8 +413,6 @@ fun PlotScreen(
                         if (showSplays) RingButton(Spot.W, "Splays shown: tap to hide", ShotListIcons.splays, "Splays", tint = Field.accent) { showSplays = false }
                             else RingButton(Spot.W, "Splays hidden: tap to show", ShotListIcons.splaysHidden, "Splays") { showSplays = true },
                         RingButton(Spot.NW, "Sketch", ShotListIcons.sketch, "Sketch") { model.openSketch() },
-                        RingButton(Spot(5, out = true), if (byDepth) "Stations colored by depth: tap for plain" else "Color stations by depth", ShotListIcons.depth, "Depth",
-                            tint = if (byDepth) Field.accent else null) { model.toggleDepthColours() },
                         RingButton(Spot(13, out = true), "Zoom out", glyph = "−", stays = true) { controls.zoomOut() },
                         RingButton(Spot(15, out = true), "Zoom in", glyph = "+", stays = true) { controls.zoomIn() },
                     ) + when {
@@ -449,7 +440,7 @@ fun PlotScreen(
 /** The plot's whole toolbar as one button with a menu, for a plot that fills the screen. */
 @Composable
 private fun ViewMenu(view: PlotView, onView: (PlotView) -> Unit, splays: Boolean, onSplays: (Boolean) -> Unit,
-                     labels: Boolean, onLabels: (Boolean) -> Unit, depth: Boolean, onDepth: () -> Unit) {
+                     labels: Boolean, onLabels: (Boolean) -> Unit) {
     Box {
         var open by remember { mutableStateOf(false) }
         ToolButton("${view.label} ▾", { open = true })
@@ -462,7 +453,6 @@ private fun ViewMenu(view: PlotView, onView: (PlotView) -> Unit, splays: Boolean
             HorizontalDivider(color = Field.line)
             line("Splays", splays) { onSplays(!splays) }
             line("Station names", labels) { onLabels(!labels) }
-            line("Color stations by depth", depth, onDepth)
         }
     }
 }
@@ -472,7 +462,6 @@ private fun ViewToggles(
     view: PlotView, onView: (PlotView) -> Unit,
     splays: Boolean, onSplays: (Boolean) -> Unit,
     labels: Boolean, onLabels: (Boolean) -> Unit,
-    depth: Boolean, onDepth: () -> Unit,
     modifier: Modifier,
 ) {
     // Plan and Profile fill amber when chosen; Splays and Labels are switches with an amber edge when on.
@@ -481,7 +470,6 @@ private fun ViewToggles(
         Spacer(Modifier.size(6.dp))
         ToolButton("Splays", { onSplays(!splays) }, on = splays, solid = false)
         ToolButton("Labels", { onLabels(!labels) }, on = labels, solid = false)
-        ToolButton("Depth", onDepth, on = depth, solid = false)
     }
 }
 
@@ -517,8 +505,11 @@ private fun PlotCanvas(
     frame: PlotFrame,
     keys: Boolean,
     controls: ViewControls,
-    /** Legs to draw red, four numbers each. */
+    /** The legs of loops that close badly, four numbers each, and of those the ones most likely wrong. */
+    badLoops: FloatArray,
     wrong: FloatArray,
+    /** Stations whose names go on before the others', where there isn't room for all. */
+    namedFirst: List<String>,
     /** Called as one finger drags the 3D view: degrees to turn the bearing and the tilt by. */
     onTurn: (Double, Double) -> Unit,
     info: @Composable () -> Unit,
@@ -666,6 +657,8 @@ private fun PlotCanvas(
                 scale(scale, -scale, pivot = Offset.Zero)
             }) {
                 val round = StrokeCap.Round
+                // A broad band behind a badly closing loop, solid, so where its legs meet looks like the rest.
+                drawNumbers(PointMode.Lines, badLoops, lerp(look.background, Field.danger, 0.55f), 12f * px / scale, round, paint)
                 if (showSplays) drawNumbers(PointMode.Lines, drawing.splays, Field.muted.copy(alpha = 0.6f), 1.2f * px / scale, round, paint)
                 drawNumbers(PointMode.Lines, drawing.far, Field.text.copy(alpha = 0.42f), 2f * px / scale, round, paint)
                 drawNumbers(PointMode.Lines, drawing.legs, Field.text, 2.5f * px / scale, round, paint)
@@ -674,13 +667,7 @@ private fun PlotCanvas(
                 drawNumbers(PointMode.Lines, drawing.closers, Field.accent, 2f * px / scale, StrokeCap.Butt, paint,
                     PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
                 drawNumbers(PointMode.Lines, wrong, Field.danger, 5f * px / scale, round, paint)
-                val deep = drawing.deep
-                if (deep == null) drawNumbers(PointMode.Points, drawing.stations, Field.accent, 9f * px / scale, round, paint)
-                else {
-                    // Larger than plain ones, with the page showing round each, so the colour reads apart from the legs.
-                    drawNumbers(PointMode.Points, drawing.stations, look.background, 17f * px / scale, round, paint)
-                    deep.stations.forEachIndexed { k, part -> drawNumbers(PointMode.Points, part, look.depthAt(deep.bands.middle(k)), 13f * px / scale, round, paint) }
-                }
+                drawNumbers(PointMode.Points, drawing.stations, Field.accent, 9f * px / scale, round, paint)
             }
 
             fun toScreen(p: Offset) = Offset(pan.x + p.x * scale, pan.y - p.y * scale)
@@ -697,12 +684,12 @@ private fun PlotCanvas(
 
             if (showLabels) {
                 // Labels that would overlap one already drawn are skipped, so a crowded plot
-                // stays readable; zoom in to see them. The chosen station's label goes first.
+                // stays readable; zoom in to see them. The chosen station's label goes first, then those of a leg to check.
                 val placed = LabelSpace(64f * px)
                 var drawn = 0
-                val chosen = selected?.let { drawing.names.indexOf(it) } ?: -1
-                for (k in (if (chosen >= 0) -1 else 0) until drawing.names.size) {
-                    val i = if (k < 0) chosen else k
+                val first = (listOfNotNull(selected) + namedFirst).map { drawing.names.indexOf(it) }.filter { it >= 0 }
+                for (k in -first.size until drawing.names.size) {
+                    val i = if (k < 0) first[k + first.size] else k
                     if (drawn >= 400) break
                     val at = toScreen(drawing.station(i))
                     if (at.x < -40 || at.y < -40 || at.x > canvasSize.width + 40 || at.y > canvasSize.height + 40) continue
@@ -723,7 +710,6 @@ private fun PlotCanvas(
             translate(-clearRight, clearTop) {
                 if (view == PlotView.PLAN) northArrow(px, measurer.measure("N", labelStyle))
                 drawing.turn?.let { turnGizmo(it, px, measurer, axisStyle, Offset(size.width - 44f * px, 52f * px)) }
-                if (frame != PlotFrame.GLANCE) drawing.deep?.bands?.let { depthKey(it, drawing.origin, look, unit, px, measurer, smallStyle) }
             }
         }
 
@@ -759,17 +745,17 @@ private fun InfoPanel(plot: PlotData, view: PlotView, selected: String?, unit: S
                 "${len(abs(s.at.y), 1)} $u ${if (s.at.y >= 0) "north" else "south"}, " +
                 "${len(abs(s.at.z), 1)} $u ${if (s.at.z >= 0) "above" else "below"} station $o")
         }
+        // The loop to check says enough at once, and takes the room.
+        if (bad) return@buildList
         val worst = layout.misclosures.maxByOrNull { it.relative }
-        if (worst != null && !bad) {
+        if (worst != null) {
             val others = layout.misclosures.size - 1
             add("Loop ${worst.from}–${worst.to} misses by ${len(worst.error.length, 2)} $u " +
                 "(${fmt(worst.relative * 100, 1)}%)" + if (others > 0) ", and ${plural(others, "other loop")}" else "")
         }
         addAll(layout.notes)
-        // The loop to check says enough at once, and takes the room.
-        if (bad) return@buildList
         if (s == null) add(when (view) {
-            PlotView.PLAN -> "Tap a station to see where it is, its passage size and its shots."
+            PlotView.PLAN -> "Tap a station to see where it is and its passage size."
             PlotView.PROFILE -> "Extended profile, unrolled left to right."
             // Kept the same at every bearing, so the panel doesn't change size (and refit the plot) while the bearing is picked.
             PlotView.PROJECTED -> "Projected profile: seen from the side, nothing unrolled. Passages running towards you are drawn shorter."
@@ -895,32 +881,30 @@ private fun summary(layout: Layout?, unit: String): String {
         "${fmt(Lengths.fromMetres(depth, unit), 1)} $u deep"
 }
 
-private fun planDrawing(l: Layout, deep: DeepNumbers? = null): Drawing {
+private fun planDrawing(l: Layout): Drawing {
     val stations = PointNumbers()
     for (st in l.stations.values) stations.add(st.at.x, st.at.y)
     val legs = PointNumbers()
     val surface = PointNumbers()
     for (leg in l.legs) with(if (leg.surface) surface else legs) { add(leg.start.x, leg.start.y); add(leg.end.x, leg.end.y) }
-    if (deep != null) for (st in l.stations.values) deep.station(st.at.x, st.at.y, st.at.z)
     val splays = PointNumbers()
     for (s in l.splays) { splays.add(s.start.x, s.start.y); splays.add(s.end.x, s.end.y) }
     val at = stations.toArray(); val shots = splays.toArray()
-    return Drawing(l.stations.keys.toList(), at, legs.toArray(), surface.toArray(), FloatArray(0), shots, bounds(at, shots), l.origin, deep = deep)
+    return Drawing(l.stations.keys.toList(), at, legs.toArray(), surface.toArray(), FloatArray(0), shots, bounds(at, shots), l.origin)
 }
 
-private fun profileDrawing(d: PlotData, deep: DeepNumbers? = null): Drawing {
+private fun profileDrawing(d: PlotData): Drawing {
     val p = d.profile
     val stations = PointNumbers()
     for (sz in p.stations.values) stations.add(sz.s, sz.z)
     val legs = PointNumbers()
     val closers = PointNumbers()
     for (leg in p.legs) with(if (leg.closesLoop) closers else legs) { add(leg.start.s, leg.start.z); add(leg.end.s, leg.end.z) }
-    if (deep != null) for (sz in p.stations.values) deep.station(sz.s, sz.z, sz.z)
     val splays = PointNumbers()
     for (s in p.splays) { splays.add(s.start.s, s.start.z); splays.add(s.end.s, s.end.z) }
     val at = stations.toArray(); val shots = splays.toArray(); val loops = closers.toArray()
     return Drawing(p.stations.keys.toList(), at, legs.toArray(), FloatArray(0), loops, shots, bounds(at, shots, loops), d.layout.origin,
-        placed = p.legs.filter { it.closesLoop }.associate { setOf(it.from, it.to) to floatArrayOf(it.start.s.toFloat(), it.start.z.toFloat(), it.end.s.toFloat(), it.end.z.toFloat()) }, deep = deep)
+        placed = p.legs.filter { it.closesLoop }.associate { setOf(it.from, it.to) to floatArrayOf(it.start.s.toFloat(), it.start.z.toFloat(), it.end.s.toFloat(), it.end.z.toFloat()) })
 }
 
 /**
@@ -929,7 +913,7 @@ private fun profileDrawing(d: PlotData, deep: DeepNumbers? = null): Drawing {
  * what a level view needs at any bearing), for the 3D view the reach every way. So turning
  * never changes the zoom.
  */
-private fun turnDrawing(d: PlotData, turn: Turn, view: PlotView, deep: DeepNumbers? = null): Drawing {
+private fun turnDrawing(d: PlotData, turn: Turn, view: PlotView): Drawing {
     val l = d.layout
     val r = d.reach
     val seen = DoubleArray(3)
@@ -954,7 +938,6 @@ private fun turnDrawing(d: PlotData, turn: Turn, view: PlotView, deep: DeepNumbe
         }
         target.see(leg.start); target.see(leg.end)
     }
-    if (deep != null) for (st in l.stations.values) { turn.see(st.at.x - r.centre.x, st.at.y - r.centre.y, st.at.z - r.centre.z, seen); deep.station(seen[0], seen[1], st.at.z) }
     val splays = PointNumbers()
     for (s in l.splays) { splays.see(s.start); splays.see(s.end) }
     val bounds = if (view == PlotView.PROJECTED) {
@@ -963,7 +946,7 @@ private fun turnDrawing(d: PlotData, turn: Turn, view: PlotView, deep: DeepNumbe
         Rect(-r.radius.toFloat(), -r.radius.toFloat(), r.radius.toFloat(), r.radius.toFloat())
     }
     return Drawing(d.names, stations.toArray(), legs.toArray(), surface.toArray(), FloatArray(0), splays.toArray(), bounds, l.origin,
-        far.toArray(), fitKey = d to view, turn = turn, deep = deep)
+        far.toArray(), fitKey = d to view, turn = turn)
 }
 
 /** The box round every finite point in [lists] of numbers (x, y, x, y...), or null when there are none. */
@@ -1015,19 +998,6 @@ private fun DrawScope.scaleBar(scale: Float, px: Float, unit: String, label: Tex
     drawLine(c, Offset(left, y - 6 * px), Offset(left, y + 6 * px), strokeWidth = 3f * px)
     drawLine(c, Offset(left + length, y - 6 * px), Offset(left + length, y + 6 * px), strokeWidth = 3f * px)
     drawText(label, topLeft = Offset(left, y + 8f * px))
-}
-
-/** What the depth colours stand for: a strip from the highest station to the lowest, with their heights from the first station. */
-private fun DrawScope.depthKey(d: DepthBands, origin: String?, look: Look, unit: String, px: Float, measurer: TextMeasurer, style: TextStyle) {
-    val u = Lengths.short(unit)
-    fun height(z: Double): String { val v = Lengths.fromMetres(z, unit); return (if (v >= 0.05) "+" else if (v <= -0.05) "−" else "") + fmt(abs(v), if (abs(v) < 100) 1 else 0) + " $u" }
-    val wide = 10f * px; val tall = 120f * px
-    val right = size.width - 14f * px; val top = 116f * px
-    fun words(text: String, y: Float) { val t = measurer.measure(text, style); drawText(t, topLeft = Offset(right - wide - 6f * px - t.size.width, y - t.size.height / 2f)) }
-    if (d.level) { words("All at one height", top); return }
-    for (k in 0 until d.count) drawRect(look.depthAt(d.middle(k)), Offset(right - wide, top + tall * k / d.count), androidx.compose.ui.geometry.Size(wide, tall / d.count + 0.5f))
-    words(height(d.top), top + 6f * px); words(height(d.bottom), top + tall - 6f * px)
-    if (origin != null) words("from $origin", top + tall + 12f * px)
 }
 
 private fun DrawScope.northArrow(px: Float, label: TextLayoutResult) {

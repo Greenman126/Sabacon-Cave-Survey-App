@@ -1245,7 +1245,6 @@ private fun moreRing(model: AppModel, session: SketchSession, ui: SketchUi, shar
     add(RingButton(Spot.NW, "Paper size", SketchIcons.paper, "Paper") { ui.view.paper() })
     // Further out: what isn't about the drawing itself.
     add(RingButton(Spot(1, out = true), "Share this view as a picture", ShotListIcons.export, "Picture", pick = share))
-    add(RingButton(Spot(3, out = true), "Lock the screen against water", ShotListIcons.lock, "Lock") { model.lock.lock() })
 }
 
 /** The preset: a button showing the one in use, with the others on a menu under it. */

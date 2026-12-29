@@ -9,12 +9,7 @@ to the survey folder.
 - **Plan / Profile / Projected / 3D** switch views. **Splays** and **Labels** show or hide them.
 - Pinch or drag to move around. **+**, **−** and double-tap zoom in steps, which is easier
   with gloves. **Fit** brings the whole survey back.
-- **Depth** colors the station dots by height, light at the top of the cave to dark at the bottom, in all four views. The
-  legs keep their own color. The strip at the top right gives the heights of the highest and lowest stations from the first
-  one. The choice is kept (`DepthBands` in lib/plot; the colors are each look's own, `Look.depth`).
 - Tap a station to see how far it is east, north and above or below the first station.
-  **Shots at 4** under it opens the shot list on that station's legs and splays alone (its splays
-  too when the list hides them). **Show all**, Back or a new shot brings the whole list back.
 - The first station has a green ring. The scale bar sits top left; the plan has a north arrow.
 - A loop that doesn't close is reported under the plot with its miss (in the survey's unit, feet or metres) and percent.
   In the profile, the leg that closes a loop is drawn dashed from one end.
@@ -22,11 +17,12 @@ to the survey folder.
 ## A loop that closes badly
 
 Where a loop misses by more than about three times what the instruments' usual errors would give it,
-the app looks for the one leg that could be behind it (`cavesurvey.core.plot.Blunders`). Each leg of the loop is tried with
-another length, another bearing, another slope, named backwards, and ending at another station; the leg that would close the
-loop best is drawn red and named, with what it reads and what would close it: "Check 4 → 9:
-bearing reads 102.7°, 11.7° would close the loop." **Shots 4 → 9** opens that leg's shots. The strip under the shot
-list names it too, and a tap there lists the next likeliest legs.
+every leg of it is drawn on a broad red band, in all four views. The app then looks for the one leg that
+could be behind it (`cavesurvey.core.plot.Blunders`): each leg of the loop is tried with another length, another
+bearing, another slope, named backwards, and ending at another station. The leg that would close the loop best is
+drawn red itself and named, with what it reads and what would close it: "Check 4 → 9: bearing reads
+102.7°, 11.7° would close the loop." The strip under the shot list names it too, and a tap there lists the
+next likeliest legs. Loops that close well look as they always did.
 
 - It only points. Nothing is changed or left out, and the lineplot stays as Survex works it out.
 - A leg that is also in a loop that closes well isn't blamed.

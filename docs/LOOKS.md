@@ -101,19 +101,6 @@ new person has to open the rings to find it. Adding a shot by hand is two touche
 up, or N). A flick, a two-finger tap and a right click are nowhere on the screen; Drawing settings
 says what they do. The buttons on a ring are 8 mm, a little under what thumbs want in gloves.
 
-## Locked against water
-
-**Lock** (up and left on the shot list's ring, further out on the sketch's More ring, or in the menu of the looks that have one) stops the
-screen taking touches, for a crawl through water or gloves that drip. Shots still arrive and show, a pen still
-draws, and Android's own bars are hidden too, since a drip can pull them down.
-
-- To open it, pull the knob at the bottom all the way across, or hold a volume key for a second and a half when the
-  screen is too wet to follow a finger.
-- A touch that jumps, leaves the slider or lifts early lets the knob go. That is what water does. In a test, 6,000
-  drops landing and running down the screen didn't open it (`WetLockTest`).
-- Back does nothing while it is locked. Android's Home swipe can't be stopped by an app; shots go on being saved behind it.
-- `WetLock` says what opens it and knows nothing of Android; `WetTouches` keeps the fingers from the app's window.
-
 ## Measured on the app's own screens
 
 Phone is 411 x 891 dp, tablet 960 x 600 dp, laptop 1920 x 1080 dp.

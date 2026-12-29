@@ -65,8 +65,6 @@ fun AppRoot(model: AppModel, onAskPermission: () -> Unit, home: HomeActions = Ho
             else -> OneScreen(model, s)
         }
     }
-    // Over everything, whatever the look.
-    if (model.lock.on) WetLockSlider(model.lock, narrow = model.screen == Screen.Sketch)
 }
 
 /** An open survey one screen at a time. */

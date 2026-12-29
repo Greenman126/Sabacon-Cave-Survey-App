@@ -89,12 +89,11 @@ fun MoreMenu(items: List<Pair<String, () -> Unit>>, content: @Composable (open: 
 }
 
 /** The menu every look's shot screen has for what isn't used at every station. */
-fun shotMenu(model: AppModel, view: ShotView, dialogs: ShotDialogs, stats: Boolean = true, splays: Boolean = true): List<Pair<String, () -> Unit>> = buildList {
+fun shotMenu(model: AppModel, view: ShotView, dialogs: ShotDialogs, stats: Boolean = true): List<Pair<String, () -> Unit>> = buildList {
     add("Survey details" to { dialogs.details = true })
     if (stats) add("Statistics" to { model.openSurveyStats() })
     add("Export" to { dialogs.exporting = true })
-    if (splays) add((if (model.showSplays) "Hide splays" else "Show splays (${view.facts.splays})") to { model.toggleSplays() })
-    add("Lock the screen" to { model.lock.lock() })
+    add((if (model.showSplays) "Hide splays" else "Show splays (${view.facts.splays})") to { model.toggleSplays() })
 }
 
 /** The survey's name, and under it whether everything is saved. Always two short lines. */

@@ -26,7 +26,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,8 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : ComponentActivity() {
 
@@ -66,12 +63,7 @@ class MainActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    private val wet by lazy { WetTouches(model.lock) }
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean = wet.takes(event) || super.dispatchKeyEvent(event)
-
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (wet.takes(ev)) return true
         val plain = plainPen(ev) ?: return super.dispatchTouchEvent(ev)
         try { return super.dispatchTouchEvent(plain) } finally { plain.recycle() }
     }
@@ -162,16 +154,6 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightStatusBars = light
                     isAppearanceLightNavigationBars = light
                 }
-            }
-            // Locked, Android's own bars go away too: a drip can pull them down as well as a finger.
-            val locked = model.lock.on
-            DisposableEffect(locked) {
-                val bars = WindowCompat.getInsetsController(window, window.decorView)
-                if (locked) {
-                    bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    bars.hide(WindowInsetsCompat.Type.systemBars())
-                }
-                onDispose { if (locked) bars.show(WindowInsetsCompat.Type.systemBars()) }
             }
             FieldTheme {
                 Box(Modifier.fillMaxSize().background(Field.background).safeDrawingPadding()) {

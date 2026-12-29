@@ -1,7 +1,6 @@
 package cavesurvey.app
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -52,26 +51,9 @@ class Look(
     /** How a sketch's own ink shows on this look's page. The files and prints keep the real ink. */
     val ink: (Color) -> Color = { it },
 ) {
-    /**
-     * Shallow to deep, for colouring by depth: lighter to darker all the way, so the order still reads without
-     * the hues, and the darkest end still shows on this look's page. In a one-hue look it is shades of that hue.
-     */
-    val depth: List<Color> get() = when { oneHue -> DEPTH_ONE_HUE; light -> DEPTH_ON_LIGHT; else -> DEPTH_ON_DARK }
-
-    /** The colour [share] of the way down, 0 to 1. */
-    fun depthAt(share: Double): Color {
-        val at = share.coerceIn(0.0, 1.0) * (depth.size - 1)
-        val i = at.toInt().coerceAtMost(depth.size - 2)
-        return lerp(depth[i], depth[i + 1], (at - i).toFloat())
-    }
-
     /** Buttons too big for the sketch's bars to stay one row each on a phone. */
     val bigTools: Boolean get() = button > 44.dp
 }
-
-private val DEPTH_ON_DARK = listOf(Color(0xFFFFF3B0), Color(0xFFBFE08F), Color(0xFF66BF95), Color(0xFF2C9DB0), Color(0xFF4470D6))
-private val DEPTH_ON_LIGHT = listOf(Color(0xFFB97A00), Color(0xFF64801A), Color(0xFF12705C), Color(0xFF0C527F), Color(0xFF1F2682))
-private val DEPTH_ONE_HUE = listOf(Color(0xFFFFDDA8), Color(0xFFFFB46E), Color(0xFFF58A40), Color(0xFFD85F20), Color(0xFFB03C10))
 
 object Looks {
     /** The look the app had before there were others. */

@@ -5,7 +5,6 @@ import cavesurvey.core.ShotKind
 import cavesurvey.core.SurveyInfo
 import cavesurvey.core.store.SurveyFolder
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -39,9 +38,10 @@ class BlunderPanelTest {
         assertTrue(phone.shows("Check 3 → 4"))
         phone.ring("Shot menu", "Lineplot")
         assertTrue(phone.shows("Check 3 → 4: bearing reads 270.5°, 170."))
-        phone.press("Shots 3 → 4")
-        assertEquals(Screen.Shots, phone.model.screen)
-        assertTrue(phone.shows("Leg 3 to 4: 1 shot"))
+        for (view in listOf("Extended profile", "Projected profile", "3D view", "Plan")) {
+            phone.ring("Plot menu", view)
+            assertTrue(view, phone.shows("Check 3 → 4"))
+        }
         val wrong = phone.survey.shots.single { it.from == "3" && it.isLeg }
         phone.survey.edit(wrong.id, mapOf("az" to "170.5"))
         compose.runOnUiThread { phone.model.showSurvey(phone.survey) }
