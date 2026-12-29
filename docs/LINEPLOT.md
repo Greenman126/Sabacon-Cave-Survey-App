@@ -10,6 +10,8 @@ to the survey folder.
 - Pinch or drag to move around. **+**, **−** and double-tap zoom in steps, which is easier
   with gloves. **Fit** brings the whole survey back.
 - Tap a station to see how far it is east, north and above or below the first station.
+  **Shots at 4** under it opens the shot list on that station's legs and splays alone (its splays
+  too when the list hides them). **Show all**, Back or a new shot brings the whole list back.
 - The first station has a green ring. The scale bar sits top left; the plan has a north arrow.
 - A loop that doesn't close is reported under the plot with its miss (in the survey's unit, feet or metres) and percent.
   In the profile, the leg that closes a loop is drawn dashed from one end.

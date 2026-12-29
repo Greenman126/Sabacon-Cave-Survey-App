@@ -79,6 +79,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import cavesurvey.core.Lrud
+import cavesurvey.core.ShotsAt
 import cavesurvey.core.formats.ExportData
 import cavesurvey.core.plot.ExtendedProfile
 import cavesurvey.core.plot.Layout
@@ -236,7 +237,7 @@ fun PlotScreen(
     val controls = remember { ViewControls() }
     var showSplays by remember { mutableStateOf(true) }
     var showLabels by remember { mutableStateOf(true) }
-    var selected by remember { mutableStateOf(initialStation) }
+    var selected by remember { mutableStateOf(initialStation ?: model.plotStation) }
     val plot = data?.getOrNull()
     // Positions are in metres; lengths are shown in the survey's own unit.
     val unit = survey.info.lengthUnit
@@ -346,6 +347,7 @@ fun PlotScreen(
                                 LrudEditor(station, typedLruds[station], sizes?.estimated?.get(station), unit) {
                                     model.setLrud(station, it)
                                 }
+                                BigButton("Shots at $station", { model.showShotsAt(ShotsAt(station)) })
                             }
                         })
                 }
@@ -714,7 +716,7 @@ private fun InfoPanel(plot: PlotData, view: PlotView, selected: String?, unit: S
         }
         addAll(layout.notes)
         if (s == null) add(when (view) {
-            PlotView.PLAN -> "Tap a station to see where it is and its passage size."
+            PlotView.PLAN -> "Tap a station to see where it is, its passage size and its shots."
             PlotView.PROFILE -> "Extended profile, unrolled left to right."
             // Kept the same at every bearing, so the panel doesn't change size (and refit the plot) while the bearing is picked.
             PlotView.PROJECTED -> "Projected profile: seen from the side, nothing unrolled. Passages running towards you are drawn shorter."

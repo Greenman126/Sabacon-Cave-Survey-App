@@ -1,5 +1,6 @@
 package cavesurvey.app
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +58,7 @@ import cavesurvey.app.instrument.InstrumentButton
 import cavesurvey.core.Shot
 import cavesurvey.core.ShotFlag
 import cavesurvey.core.ShotRow
+import cavesurvey.core.ShotsAt
 import cavesurvey.core.Stations
 import cavesurvey.core.SurveyInfo
 import cavesurvey.core.Extend
@@ -91,6 +93,8 @@ class ShotPlace {
     /** Whether the newest shot was in view, and the height of the list then. */
     var atEnd = true
     var height = 0
+    /** Where to go back to in the whole list, once one station's shots are no longer shown alone. */
+    var backTo: ShotsAt? = null
 }
 
 @Composable
@@ -403,8 +407,11 @@ fun ShotTable(model: AppModel, view: ShotView, dialogs: ShotDialogs, modifier: M
     val backsights = facts.backsights
     // A leg taken as several shots shows as one row; tap it to see the shots behind it.
     // Hidden splays are taken out after grouping, so the legs group just as they do with them shown.
-    val rows = remember(facts, showSplays) {
-        if (showSplays) facts.rows else facts.rows.filterNot { it is ShotRow.Single && it.shot.isSplay }
+    // One station's shots alone have their splays with them, hidden or not: they are what is being looked at.
+    val looking = model.looking
+    val rows = remember(facts, showSplays, looking) {
+        if (looking != null) facts.rows.filter { looking.has(it) }
+        else if (showSplays) facts.rows else facts.rows.filterNot { it is ShotRow.Single && it.shot.isSplay }
     }
     val open = place.open
     val lines = remember(rows, open) {
@@ -418,7 +425,14 @@ fun ShotTable(model: AppModel, view: ShotView, dialogs: ShotDialogs, modifier: M
         }
         out
     }
+    val showAll = { place.backTo = model.looking; model.showAllShots() }
+    BackHandler(enabled = looking != null, onBack = showAll)
     BoxWithConstraints(modifier.testTag(SHOTS_TAG)) { CompositionLocalProvider(LocalFit provides tableFit(view.shots, facts, maxWidth, wide)) { Column(Modifier.fillMaxSize()) {
+        if (looking != null) Row(Modifier.fillMaxWidth().background(Field.raised).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(remember(view.shots, looking) { looking.inWords(view.shots) }, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = Field.accent,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ToolButton("Show all", showAll)
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
             // The headings stay small in every look: they are read once, the numbers all day.
             val heading = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp)
@@ -444,12 +458,24 @@ fun ShotTable(model: AppModel, view: ShotView, dialogs: ShotDialogs, modifier: M
         LaunchedEffect(facts.shots, showSplays) {
             if (lines.isEmpty() || place.wentFor == facts.shots to showSplays) return@LaunchedEffect
             place.wentFor = facts.shots to showSplays
-            state.scrollToItem(lines.size - 1)
+            if (looking == null) state.scrollToItem(lines.size - 1)
+        }
+        // One station's shots start at their first; the whole list comes back at that station, not at its end.
+        LaunchedEffect(looking) {
+            if (looking != null) {
+                state.scrollToItem(0)
+                // A leg is looked at for the shots behind it.
+                if (looking.other != null) place.open += rows.map { it.key }
+            } else place.backTo?.let { was ->
+                place.backTo = null
+                state.scrollToItem((lines.indexOfFirst { it is TableLine.Row && was.has(it.row) } - 1).coerceAtLeast(0))
+            }
         }
         // A turned device or the keyboard makes the list shorter, from the bottom: if the newest shot was in view it stays in view.
         LaunchedEffect(place) {
             snapshotFlow { state.layoutInfo.viewportSize.height to state.canScrollForward }.collect { (height, more) ->
                 if (height == 0) return@collect
+                if (model.looking != null) { place.height = height; place.atEnd = false; return@collect }
                 val shorter = height != place.height && place.atEnd && more
                 place.height = height
                 if (shorter) {
