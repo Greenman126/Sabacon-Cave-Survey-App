@@ -28,7 +28,8 @@ class WetTouchesTest {
     private var now = 1000L
     private var began = 0L
 
-    private fun send(action: Int, vararg at: Offset, tool: Int = TOOL_TYPE_FINGER): Boolean {
+    private fun send(action: Int, first: Offset, second: Offset? = null, tool: Int = TOOL_TYPE_FINGER): Boolean {
+        val at = listOfNotNull(first, second)
         now += 10
         if (action == ACTION_DOWN) began = now
         val props = Array(at.size) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = tool } }
