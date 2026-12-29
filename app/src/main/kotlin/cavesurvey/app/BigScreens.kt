@@ -41,7 +41,8 @@ fun BigShotScreen(model: AppModel) {
     OnShortcut { if (it == Shortcut.NEW_SHOT) { dialogs.adding = true; true } else false }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = maxWidth
-        val wide = width >= 720.dp
+        // Upright the shots have the whole width, on a large tablet too.
+        val wide = width >= 720.dp && !upright()
         val narrow = width < 480.dp * LocalDensity.current.fontScale
         val roomy = width >= 1200.dp
         val low = maxHeight < 480.dp
@@ -90,7 +91,7 @@ fun BigShotScreen(model: AppModel) {
             Column(Modifier.fillMaxWidth().background(Field.panel).padding(horizontal = 16.dp, vertical = 10.dp)) {
                 LastShot(v, if (width < 400.dp) 32.sp else 36.sp)
             }
-            ShotTable(model, v, dialogs, Modifier.weight(1f).fillMaxWidth(), wide = false)
+            ShotTable(model, v, dialogs, Modifier.weight(1f).fillMaxWidth(), wide = width >= 720.dp)
             Column(Modifier.fillMaxWidth().background(Field.panel).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Under each other on a small phone, or with large text, rather than squeezed.
                 if (narrow) { NextLeg(v, Modifier.padding(start = 8.dp)); SurvexStrip(model) }

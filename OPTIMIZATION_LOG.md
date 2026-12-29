@@ -534,3 +534,21 @@ secondary one. Fixed in every look (`penButton`), and `RingUseTest` holds the bu
 Samsung's S Pen may also send made-up actions while the button is held, which Compose doesn't know;
 they are turned into the ordinary ones (`plainPen`). Reports of the same in other apps say only that the
 actions are unknown ones, so the numbers used (211 to 214) need a try on a real pen.
+
+### Upright, only the shots
+
+Asked for on 29 Dec 2026. Before, the shot screen held upright showed:
+
+| Window, dp | Side by side | Radial | Classic | Big buttons |
+|---|---|---|---|---|
+| 360 x 640 to 600 x 960 | the shots | the shots | the shots | the shots |
+| 800 x 1280 (10-inch tablet) | the shots | the shots | a strip beside them with the length and loops | that strip and a small plot |
+| 924 x 1480 (13-inch tablet) and up | **the plot beside them** | the shots | the same strip | the strip and the plot |
+
+Now all four show the shots alone, right across the window, with the length and loops on one line under them.
+
+**Found on the way: turning the device lost the place in the list.** In Classic and Side by side the list
+was a new one after each turn, so it jumped to the newest shot from wherever someone was reading; in
+Side by side the plot went back to its plan and the sketch shut its open panel. In the looks that did keep the
+place, turning to a shorter window left the newest shot below the edge. The place is now kept apart
+from the list (`ShotPlace`) and the pane moves whole. `LookTurnTest` failed on all of these before.

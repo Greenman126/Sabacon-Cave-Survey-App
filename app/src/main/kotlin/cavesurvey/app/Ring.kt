@@ -158,6 +158,8 @@ fun RingLayer(
         val density = LocalDensity.current
         val w = maxWidth; val h = maxHeight
         BackHandler(enabled = state.open != null) { state.close() }
+        // A turn of the device moves the round buttons, so a ring open from one shuts.
+        LaunchedEffect(w, h) { state.close() }
         Box(Modifier.fillMaxSize().asksForRing(state, here)) { content() }
         val open = state.open
         val buttons = open?.let { rings(it) }

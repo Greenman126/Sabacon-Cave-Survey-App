@@ -1,5 +1,6 @@
 package cavesurvey.app
 
+import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +42,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -132,6 +134,10 @@ fun UseLook(chosen: Look) {
     val now = if (chosen.dark != null && isSystemInDarkTheme()) chosen.dark else chosen
     if (Field.look !== now) SideEffect { Field.look = now }
 }
+
+/** Whether the window is taller than it is wide, as Android says: the keyboard coming up doesn't change it. */
+@Composable
+fun upright(): Boolean = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
 
 /**
  * The widest a toolbar icon may be here, when a row has to fit a narrow screen (big buttons on a

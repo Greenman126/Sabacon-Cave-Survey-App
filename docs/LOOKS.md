@@ -8,7 +8,7 @@ exports and prints are the same in every look: only the screen changes.
 |---|---|---|
 | Classic | the look the app has had | one screen at a time, small buttons along the top |
 | **Big buttons** | wet gloves, mud, moving about | the things done at every station are large named buttons at the bottom edge (the right edge sideways), the last shot is read back in large numbers |
-| **Side by side** | a desk, daylight, a laptop or a large tablet | dark ink on paper white; list, plot and sketch next to each other, as many as the window has room for |
+| **Side by side** | a desk, daylight, a laptop or a large tablet | dark ink on paper white; list, plot and sketch next to each other sideways, as many as the window has room for; upright one at a time |
 | **Night** | the dark, with eyes used to it | the plot fills the screen and the rest floats over it, in red and amber only |
 | **Radial** | sketching, small screens, anyone who wants the toolbars gone | the list or the drawing fills the window; one or two small round buttons open a ring of eight |
 
@@ -46,7 +46,7 @@ All but the first three were faults in any look, so they are fixed in Classic to
 | Light mode reads better with normal sight, more so in small text | [Nielsen Norman Group](https://www.nngroup.com/articles/dark-mode/) | Side by side, whose text is the smallest, is light; it goes dark when Android is set to dark |
 | In the dark, light on dark is read faster and red dazzles least | [Rempel et al.](https://web.uvic.ca/~agrempel/night_display.pdf) (5 people), [Mantiuk et al. 2009](https://www.cl.cam.ac.uk/~rkm38/pdfs/mantiuk09dcnliv.pdf) | Night: red and amber on black |
 | Red's advantage for eyes used to the dark is small, and red light takes colour coding away | [Report AD0779407](https://apps.dtic.mil/sti/pdfs/AD0779407.pdf) | In Night, what colour says elsewhere is said in words, by a filled or hollow dot, or by brightness; and it is not the look to pick for everything |
-| Lists beside their details from 840 dp wide, a rail in place of a bar from 600 dp | [Android's window sizes](https://developer.android.com/develop/adaptive-apps/guides/use-window-size-classes) and [layouts](https://developer.android.com/develop/adaptive-apps/guides/canonical-layouts) | Side by side: a rail from 600 dp, two panes from 840, three from 1400 |
+| Lists beside their details from 840 dp wide, a rail in place of a bar from 600 dp | [Android's window sizes](https://developer.android.com/develop/adaptive-apps/guides/use-window-size-classes) and [layouts](https://developer.android.com/develop/adaptive-apps/guides/canonical-layouts) | Side by side: a rail from 600 dp; sideways two panes from 840, three from 1400 |
 
 Two cautions. The button studies were done with bare fingers on phones, mostly on level ground;
 the one with gloves could be read only as an abstract. And none of this has been tried in a cave
@@ -120,8 +120,14 @@ for a made-up mix of jobs (symbols most, then undo and the eraser), a dragged sy
 Every look fits itself to the window it is given, also while the window changes: a phone either
 way up, a tablet, half a split screen, a laptop's window. Specifically:
 
-- Panes, rails, bars and the sizes of the large numbers go by the window's width, never by the
-  kind of device. A changed window keeps the screen, the sketch and its undo.
+- **Upright, the shot screen is only the shots**, on a large tablet too, in every look but Night, whose
+  shot screen is the map. Side by side shows its other panes only sideways. Upright is what Android
+  says of the window, so the keyboard coming up doesn't bring a pane with it.
+- Sideways, panes go by the window's width, and so do rails, bars and the sizes of the large numbers,
+  never by the kind of device.
+- A turned device or a changed window keeps the screen, the sketch and its undo, the plot's view, and the
+  place in the shot list: the same shot at the top, or the newest still in view if it was. An open
+  ring closes, since its round button has moved.
 - The shot table gives each column the room its longest entry needs, and makes the entries
   smaller together when that is still too much. Large figures and titles shrink rather than break.
 - A form scrolls while its buttons stay in sight, also with the keyboard open.
@@ -133,11 +139,12 @@ way up, a tablet, half a split screen, a laptop's window. Specifically:
 
 The tests that keep it so:
 
-- `LookFitTest`: every screen of every look in eight windows from 360 x 640 to 1920 x 1080 dp, with long
+- `LookFitTest`: every screen of every look in ten windows from 360 x 640 to 1920 x 1080 dp, with long
   names, with text at 1.6 times, and every form, also with the keyboard up. Nothing may be off the
   edge, cut off, broken inside a word, overlapping or too small to tap.
 - `LookUseTest`: each look used by tapping and by the keyboard alone: every screen reached and left, a
   shot typed in, a window resized in the middle of a sketch.
+- `LookTurnTest`: held upright in six sizes, with and without the keyboard, and turned one way and back.
 - `RingUseTest`: the Radial sketch with a finger, a pen and a mouse, sent as Android's own touch events, on a
   phone, a tablet and a laptop's window: strokes drawn wherever a ring could open, after a rest of 0.7 s
   and across the round buttons; every tool and symbol tapped; flicks up to 15 degrees off; the ring where the

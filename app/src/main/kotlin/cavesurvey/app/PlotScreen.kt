@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -194,6 +195,9 @@ enum class PlotFrame {
     GLANCE,
 }
 
+/** The lineplot's test tag, in whatever frame it is. */
+internal const val PLOT_TAG = "plot"
+
 /**
  * The lineplot: plan and extended profile of the survey's legs and splays. It only reads the
  * shots already in memory; nothing here can write to the survey folder.
@@ -280,7 +284,7 @@ fun PlotScreen(
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().testTag(PLOT_TAG)) {
         val wide = maxWidth >= 720.dp
         Column(Modifier.fillMaxSize()) {
             val toggles: @Composable (Modifier) -> Unit = { m ->

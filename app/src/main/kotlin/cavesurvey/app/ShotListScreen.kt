@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.runtime.compositionLocalOf
@@ -39,6 +40,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -70,8 +73,24 @@ class ShotView(
     val facts: ShotListFacts,
     /** Which way each leg runs on the extended profile. */
     val extends: Map<Long, ShotExtend>,
+    val place: ShotPlace,
 ) {
     val unit: String get() = survey.info.lengthUnit
+}
+
+/**
+ * Where someone is in the shot list. It is kept with the screen rather than in the list, so it is still there
+ * when the device is turned and the list moves, or when the list was put away for a while.
+ */
+class ShotPlace {
+    val list = LazyListState()
+    /** The legs opened to show the shots behind them. */
+    var open by mutableStateOf(setOf<Long>())
+    /** How many shots there were, and whether splays showed, when the list last went to its end for them. */
+    var wentFor: Pair<Int, Boolean>? = null
+    /** Whether the newest shot was in view, and the height of the list then. */
+    var atEnd = true
+    var height = 0
 }
 
 @Composable
@@ -89,7 +108,8 @@ fun rememberShotView(model: AppModel, survey: SurveyFolder): ShotView {
             ExtendedProfile.shotDirections(ExtendedProfile.unfold(layout, shots), shots)
         }.getOrDefault(emptyMap())
     }
-    return remember(survey, shots, pending, facts, extends) { ShotView(survey, shots, pending, facts, extends) }
+    val place = remember(survey) { ShotPlace() }
+    return remember(survey, shots, pending, facts, extends) { ShotView(survey, shots, pending, facts, extends, place) }
 }
 
 /** Which of the shot list's dialogs is open. Every look's shot screen has the same ones. */
@@ -160,7 +180,9 @@ fun ShotListScreen(model: AppModel) {
     OnShortcut { if (it == Shortcut.NEW_SHOT) { dialogs.adding = true; true } else false }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 720.dp
+        val roomy = maxWidth >= 720.dp
+        // Upright the shots have the whole width, on a large tablet too.
+        val wide = roomy && !upright()
         val tools: @Composable () -> Unit = {
             // Icons in place of words; holding one shows its name.
             IconTool(ShotListIcons.addShot, "Add a shot", { dialogs.adding = true })
@@ -203,7 +225,7 @@ fun ShotListScreen(model: AppModel) {
                     }
                 }
             } else {
-                ShotTable(model, v, dialogs, Modifier.weight(1f).fillMaxWidth(), wide = false)
+                ShotTable(model, v, dialogs, Modifier.weight(1f).fillMaxWidth(), wide = roomy)
                 Column(Modifier.fillMaxWidth().background(Field.panel).padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SurvexStrip(model)
@@ -357,6 +379,9 @@ private sealed class TableLine(val key: Any) {
     class Rename(val leg: ShotRow.Leg) : TableLine("rename-${leg.key}")
 }
 
+/** The shot table's test tag. */
+internal const val SHOTS_TAG = "shots"
+
 /**
  * The shots as a table, one row each: the stations, length, bearing, inclination and extended
  * profile arrow, and with [wide] the note beside them rather than under. The rows' height and the size
@@ -373,14 +398,15 @@ fun ShotTable(model: AppModel, view: ShotView, dialogs: ShotDialogs, modifier: M
     val onExtend: (Shot, Extend?) -> Unit = { shot, e -> model.setExtend(shot, e) }
     val onRenameLeg: (ShotRow.Leg) -> Unit = { dialogs.renaming = it }
     val onTap: (Shot) -> Unit = { dialogs.editing = it }
-    val state = rememberLazyListState()
+    val place = view.place
+    val state = place.list
     val backsights = facts.backsights
     // A leg taken as several shots shows as one row; tap it to see the shots behind it.
     // Hidden splays are taken out after grouping, so the legs group just as they do with them shown.
     val rows = remember(facts, showSplays) {
         if (showSplays) facts.rows else facts.rows.filterNot { it is ShotRow.Single && it.shot.isSplay }
     }
-    var open by remember { mutableStateOf(setOf<Long>()) }
+    val open = place.open
     val lines = remember(rows, open) {
         val out = ArrayList<TableLine>(rows.size)
         for (r in rows) {
@@ -392,7 +418,7 @@ fun ShotTable(model: AppModel, view: ShotView, dialogs: ShotDialogs, modifier: M
         }
         out
     }
-    BoxWithConstraints(modifier) { CompositionLocalProvider(LocalFit provides tableFit(view.shots, facts, maxWidth, wide)) { Column(Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.testTag(SHOTS_TAG)) { CompositionLocalProvider(LocalFit provides tableFit(view.shots, facts, maxWidth, wide)) { Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
             // The headings stay small in every look: they are read once, the numbers all day.
             val heading = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp)
@@ -415,7 +441,23 @@ fun ShotTable(model: AppModel, view: ShotView, dialogs: ShotDialogs, modifier: M
         }
         // Go to the newest shot when one arrives; an edit or a delete leaves the list where it is. In here
         // with the list, not above: outside, it would run before the list had the new shot to go to.
-        LaunchedEffect(facts.shots, showSplays) { if (lines.isNotEmpty()) state.scrollToItem(lines.size - 1) }
+        LaunchedEffect(facts.shots, showSplays) {
+            if (lines.isEmpty() || place.wentFor == facts.shots to showSplays) return@LaunchedEffect
+            place.wentFor = facts.shots to showSplays
+            state.scrollToItem(lines.size - 1)
+        }
+        // A turned device or the keyboard makes the list shorter, from the bottom: if the newest shot was in view it stays in view.
+        LaunchedEffect(place) {
+            snapshotFlow { state.layoutInfo.viewportSize.height to state.canScrollForward }.collect { (height, more) ->
+                if (height == 0) return@collect
+                val shorter = height != place.height && place.atEnd && more
+                place.height = height
+                if (shorter) {
+                    withFrameNanos { } // not while the list is still being laid out
+                    state.scrollToItem(state.layoutInfo.totalItemsCount - 1)
+                } else place.atEnd = !more
+            }
+        }
         LazyColumn(Modifier.fillMaxSize(), state = state) {
             items(lines, key = { it.key }, contentType = { line -> if (line is TableLine.Row) line.row::class else line::class }) { line ->
                 when (line) {
@@ -425,7 +467,7 @@ fun ShotTable(model: AppModel, view: ShotView, dialogs: ShotDialogs, modifier: M
                         is ShotRow.Leg -> {
                             val expanded = r.key in open
                             LegLine(r, wide, unit, expanded, Backsights.agree(r.shots.mapNotNull { backsights[it.id] }),
-                                extends[r.shots.first().id], { e -> onExtend(r.shots.first(), e) }) { open = if (expanded) open - r.key else open + r.key }
+                                extends[r.shots.first().id], { e -> onExtend(r.shots.first(), e) }) { place.open = if (expanded) open - r.key else open + r.key }
                         }
                     }
                     is TableLine.InLeg -> ShotLine(line.shot, wide, backsights[line.shot.id]?.agrees, inLeg = true) { onTap(line.shot) }

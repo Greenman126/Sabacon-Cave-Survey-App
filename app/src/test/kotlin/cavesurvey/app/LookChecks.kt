@@ -1,5 +1,6 @@
 package cavesurvey.app
 
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -49,6 +51,7 @@ val WINDOWS = listOf(
     Triple("small phone", 360, 640), Triple("phone", 411, 891), Triple("phone sideways", 891, 411),
     Triple("tablet upright", 600, 960), Triple("tablet sideways", 960, 600), Triple("large tablet", 1280, 800),
     Triple("laptop", 1920, 1080), Triple("half a laptop", 960, 1080),
+    Triple("10-inch tablet upright", 800, 1280), Triple("13-inch tablet upright", 924, 1480),
 )
 
 /**
@@ -62,15 +65,23 @@ class LookChecks(
     private val around: @Composable (@Composable () -> Unit) -> Unit = { it() },
 ) {
     private var case by mutableStateOf<LookCase?>(null)
+    /** The window's size now, and the height the keyboard takes of it: a turned window is still the same one. */
+    private var size by mutableStateOf(Triple(0, 0, 0))
 
     fun start() {
         compose.setContent {
             val c = case ?: return@setContent
+            val (w, h, keyboard) = size
+            // What Android says of the window, which the keyboard doesn't change.
+            val window = Configuration(LocalConfiguration.current).apply {
+                screenWidthDp = w; screenHeightDp = h
+                orientation = if (h >= w) Configuration.ORIENTATION_PORTRAIT else Configuration.ORIENTATION_LANDSCAPE
+            }
             // One density for all, so a dp is a pixel and every window fits the test's screen.
-            around { CompositionLocalProvider(LocalDensity provides Density(1f, c.fontScale)) {
+            around { CompositionLocalProvider(LocalDensity provides Density(1f, c.fontScale), LocalConfiguration provides window) {
                 FieldTheme {
                     key(c) {
-                        Box(Modifier.requiredSize(c.w.dp, c.h.dp).testTag(WINDOW).background(Field.background), contentAlignment = Alignment.TopStart) {
+                        Box(Modifier.requiredSize(w.dp, (h - keyboard).dp).testTag(WINDOW).background(Field.background), contentAlignment = Alignment.TopStart) {
                             Box(Modifier.fillMaxSize()) { c.content?.invoke() ?: if (c.screen == "surveys") SurveyListScreen(model) else AppRoot(model, {}) }
                         }
                     }
@@ -88,8 +99,15 @@ class LookChecks(
                 "sketch" -> model.openSketch()
                 "stats" -> model.openSurveyStats()
             }
+            size = Triple(c.w, c.h, 0)
             case = c
         }
+        compose.waitForIdle()
+    }
+
+    /** Turns the device, or resizes the window: the screen now showing goes on in [w] x [h], less what a [keyboard] takes. */
+    fun resize(w: Int, h: Int, keyboard: Int = 0) {
+        compose.runOnUiThread { size = Triple(w, h, keyboard) }
         compose.waitForIdle()
     }
 
@@ -196,6 +214,14 @@ object LookSurveys {
             from++
         }
         record(ShotKind.MANUAL, 9.0, 260.0, -3.0, from = "$from", to = "2", comment = "closes loop to 2")
+    }
+
+    /** A list longer than any screen: a leg, then two splays, sixty times over. */
+    fun long(dir: File): SurveyFolder = SurveyFolder.create(dir, SurveyInfo("Long Crawl", LocalDate.parse("2026-12-21"), lengthUnit = "feet")).apply {
+        for (i in 1..60) {
+            record(ShotKind.MANUAL, 5.0 + i * 0.1, (i * 7.0) % 360, -3.0, from = "$i", to = "${i + 1}")
+            repeat(2) { record(ShotKind.SCAN, 1.5 + it, 90.0 * it, 4.0, from = "${i + 1}") }
+        }
     }
 
     fun strained(dir: File): SurveyFolder = SurveyFolder.create(dir,
