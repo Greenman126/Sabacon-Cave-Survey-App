@@ -1,6 +1,7 @@
 package cavesurvey.app
 
 import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +39,23 @@ enum class Shortcut(val label: String, val key: Int, val ctrl: Boolean = false) 
             else -> entries.firstOrNull { it.key == code && it.ctrl == ctrl }
         }
     }
+}
+
+/**
+ * A Samsung S Pen with its side button held sends actions of its own (211 down, 212 up, 213 move,
+ * 214 cancel) in place of Android's, which nothing else understands: the press never arrives and the
+ * lift neither. Gives such an event back as the ordinary one, with its button still down in its
+ * button state; null for every other event. The caller recycles it.
+ */
+fun plainPen(e: MotionEvent): MotionEvent? {
+    val plain = when (e.actionMasked) {
+        211 -> MotionEvent.ACTION_DOWN
+        212 -> MotionEvent.ACTION_UP
+        213 -> MotionEvent.ACTION_MOVE
+        214 -> MotionEvent.ACTION_CANCEL
+        else -> return null
+    }
+    return MotionEvent.obtain(e).apply { action = plain }
 }
 
 /** Passes keys to whatever is on the screen: the newest part that wants a key gets it. */

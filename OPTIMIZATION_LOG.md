@@ -502,3 +502,33 @@ Three new looks, the research behind them and what was measured: [docs/LOOKS.md]
 tests for them found two faults of their own before they were done: the shot list no longer went to a
 new shot on a phone, and *Metres* broke in two in the New survey form with large text.
 
+### A radial mode: ways compared before one was built
+
+Asked for on 29 Dec 2026. The same jobs (a symbol from rows A and B, undo, erase, draw, select, edit,
+move, redo, fit; symbols weighted most) worked through on each way of setting the sketch out, from
+400 pen positions each, a finger landing 1.5 mm from where it aims
+([Bi, Li and Zhai 2013](https://research.google.com/pubs/archive/41645.pdf)), twice that in gloves.
+Phone 411 x 800 dp; `RingChoiceTest` prints the other windows too:
+
+| Way | Touches | Hand travels, mm | Misses, finger | Misses, gloves | Covers when open, cm2 |
+|---|---|---|---|---|---|
+| Classic's bars | **1.58** (1.16 on a tablet) | 67 | 0.36% | 29% | 0 |
+| One button, tools, then symbols a step deeper | 2.64 | 95 | 0.07% | 30% | 9.6 |
+| One button, tools and symbols on two rings at once | 2.16 | 105 | 0.06% | 27% | 21.3 |
+| **Two buttons, a ring each** | 2.16, or 1 flicked | 95 | **0.04%** | 25% | 9.6 |
+| A quarter fan in the corner | 2.16 | 94 | 0.06% | 29% | 13.6 |
+| A ring where the pen is | 2.64 | **13** | 0.04% | **18%** | 9.6 |
+
+So the sketch has two buttons with a ring each, and the ring where the pen is as well, since it
+takes a seventh of the travel. The order is the same with every job weighted alike. The gloves column
+is a straight doubling, so it only ranks them.
+
+**What opens a ring where the pen is.** A press held still was ruled out. By the rests people make
+before dragging anyway (131 ms on average, spread 71; 14 of 789 over half a second), a ring after
+250 ms would take 19 strokes out of 300, after 333 ms 5, and after 500 ms up to 5. A two-finger tap, a right
+click and the pen's side button take none: all three did nothing, or only worked as drags, before.
+
+**Found on the way.** Samsung's S Pen sends made-up actions while its side button is held, which
+Compose doesn't know, so the side button's eraser may never have worked on a Samsung tablet. They are now turned
+into the ordinary ones (`plainPen`). Reports of the same in other apps say the button's touches arrive as unknown
+actions; the numbers used are Samsung's own as far as known, and need a try on a real pen.

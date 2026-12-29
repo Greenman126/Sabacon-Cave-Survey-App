@@ -47,7 +47,7 @@ class RingUseTest {
 
     @After fun classicAgain() { Field.look = Looks.CLASSIC }
 
-    private inner class AndroidHand(private val view: View, private val d: Float) : Hand {
+    private inner class AndroidHand(private val view: View, private val d: Float, private val samsung: Boolean) : Hand {
         private var tool = Tool.FINGER
         private var at = Offset.Zero
         private var buttons = 0
@@ -60,8 +60,11 @@ class RingUseTest {
             val props = Array(points.size) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = type } }
             val coords = Array(points.size) { i -> MotionEvent.PointerCoords().apply { x = points[i].x; y = points[i].y; pressure = 1f; size = 1f } }
             val e = MotionEvent.obtain(began, now, action, points.size, props, coords, 0, buttons, 1f, 1f, 0, 0, source, 0)
-            compose.runOnUiThread { view.dispatchTouchEvent(e) }
-            e.recycle()
+            // As the app's activity passes them on.
+            if (samsung && buttons == MotionEvent.BUTTON_STYLUS_PRIMARY) e.action = 211 + listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_MOVE).indexOf(action)
+            val plain = plainPen(e)
+            compose.runOnUiThread { view.dispatchTouchEvent(plain ?: e) }
+            plain?.recycle(); e.recycle()
         }
         private fun one(action: Int) = when (tool) {
             Tool.FINGER -> send(action, listOf(at), MotionEvent.TOOL_TYPE_FINGER, InputDevice.SOURCE_TOUCHSCREEN)
@@ -93,7 +96,7 @@ class RingUseTest {
         override fun settle() { shadowOf(Looper.getMainLooper()).idle(); compose.waitForIdle() }
     }
 
-    private fun walk(run: (RingWalk) -> Unit) {
+    private fun walk(samsung: Boolean = false, run: (RingWalk) -> Unit) {
         val app = RuntimeEnvironment.getApplication() as CaveSurveyApp
         val model = AppModel(app) { Cavern(File(System.getProperty("cavern.exe") ?: ""), File(System.getProperty("survex.lib") ?: ""), Files.createTempDirectory("cavern").toFile()) }
         val s = SurveyFolder.create(File(Files.createTempDirectory("ring").toFile(), "Upper-Series"), SurveyInfo("Upper Series", LocalDate.parse("2026-12-21")))
@@ -114,7 +117,7 @@ class RingUseTest {
         val root = compose.onRoot().fetchSemanticsNode()
         val d = app.resources.displayMetrics.density
         val view = (root.root as RootForTest as ViewRootForTest).view
-        run(RingWalk(AndroidHand(view, d), root.size.width / d, root.size.height / d, ui, session).also { it.density = d })
+        run(RingWalk(AndroidHand(view, d, samsung), root.size.width / d, root.size.height / d, ui, session).also { it.density = d })
     }
 
     @Test @Config(qualifiers = PHONE) fun aPhoneDraws() = walk { it.drawsWhereARingCouldOpen() }
@@ -124,6 +127,9 @@ class RingUseTest {
     @Test @Config(qualifiers = TABLET) fun aTabletPicks() = walk { it.everyButtonAnswersATap(); it.aFlickPicksWithoutTheRing(); it.restingThenSlidingPicks(); it.theRingOpensWhereTheHandIs() }
     @Test @Config(qualifiers = LAPTOP) fun aLaptopDraws() = walk { it.drawsWhereARingCouldOpen(); it.drawingPastAnOpenRingWorks() }
     @Test @Config(qualifiers = LAPTOP) fun aLaptopPicks() = walk { it.everyButtonAnswersATap(); it.aFlickPicksWithoutTheRing(); it.restingThenSlidingPicks(); it.theRingOpensWhereTheHandIs() }
+
+    /** An S Pen's side button comes with actions Samsung made up. */
+    @Test @Config(qualifiers = TABLET) fun aSamsungPensButtonWorks() = walk(samsung = true) { it.theRingOpensWhereTheHandIs() }
 
     private companion object {
         const val PHONE = "w411dp-h891dp-port-xhdpi"

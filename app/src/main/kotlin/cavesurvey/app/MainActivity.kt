@@ -16,6 +16,7 @@ import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
 import android.view.KeyboardShortcutInfo
 import android.view.Menu
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,6 +59,11 @@ class MainActivity : ComponentActivity() {
         val key = Shortcut.of(keyCode, event.isCtrlPressed, event.isShiftPressed)
         if (key != null && event.repeatCount == 0 && Shortcuts.send(key)) return true
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val plain = plainPen(ev) ?: return super.dispatchTouchEvent(ev)
+        try { return super.dispatchTouchEvent(plain) } finally { plain.recycle() }
     }
 
     /** Android's own list of an app's keys (Search and / on a Chromebook, Meta and / elsewhere). */
