@@ -34,6 +34,7 @@ class CavernLayout(private val result: SurvexResult?) : SurveyLayout {
         if (r == null || !current || !r.processed) {
             val why = when {
                 r == null || !current -> "Survex is working it out"
+                r.noLegs -> "no legs yet"
                 else -> r.problem ?: "Survex found errors"
             }
             return traverse.copy(method = "${SimpleTraverse.METHOD}; $why")

@@ -25,8 +25,9 @@ cavern the same text as `survey.svx`, splays and all).
 ## What you see
 
 - **Survex line on the shot list.** Green: processed, with the number of loops and the worst
-  loop's error. Amber: processed with warnings. Red: errors to fix. Grey: still working, or
-  Survex couldn't run on this device. Tap it for the details.
+  loop's error. Amber: processed with warnings. Red: errors to fix. Grey: still working,
+  nothing to work out yet (a survey with no legs, which cavern calls an error), or Survex
+  couldn't run on this device. Tap it for the details.
 - **Details.** Errors and warnings, each tied to the shot on that line ("Shot 7 → 7: Survey
   leg with same station at both ends"). Each loop with its stations, legs, length, how far
   cavern moved the end to close it and that as a percentage, worst first. Cavern's totals and,

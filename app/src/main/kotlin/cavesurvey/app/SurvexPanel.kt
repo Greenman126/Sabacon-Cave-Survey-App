@@ -53,6 +53,7 @@ fun survexLine(r: SurvexResult?, busy: Boolean, current: Boolean, stats: SurveyS
     val warnings = r.warnings.size
     return when {
         errors > 0 -> SurvexLine("Survex: ${plural(errors, "error")} to fix. Tap to see$updating", Field.danger, true)
+        r.noLegs -> SurvexLine("Survex: nothing to work out yet$updating", Field.muted, false)
         !r.processed -> SurvexLine("Survex: ${r.problem ?: "no results"}$updating", Field.muted, r.log.isNotEmpty())
         else -> {
             val fromStats = stats != null && current && stats.positionsFrom == SurveyStats.Source.SURVEX
