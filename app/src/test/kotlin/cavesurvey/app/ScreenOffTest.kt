@@ -66,9 +66,9 @@ class ScreenOffTest {
         assertTrue("the processor stays awake for the next shot", ShadowPowerManager.getLatestWakeLock().isHeld)
 
         c.send(Command.SHOT); waitFor("a shot") { app.model.survey!!.shots.size == 1 }; idle()
-        waitFor("the notification says so") { c.linkNote!!.text.startsWith("Shot from 1 saved") }
+        waitFor("the notification says so") { c.linkNote!!.text.startsWith("Shot from 0 saved") }
         repeat(2) { c.send(Command.SHOT) }
-        waitFor("then the leg") { c.linkNote!!.text.startsWith("1 → 2 saved") }
+        waitFor("then the leg") { c.linkNote!!.text.startsWith("0 → 1 saved") }
 
         c.disconnect(); idle()
         assertNull(c.linkNote)

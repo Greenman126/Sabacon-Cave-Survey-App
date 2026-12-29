@@ -5,7 +5,6 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Build
-import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -82,7 +81,7 @@ class ShotAlert(private val context: Context) {
 
     /** A reading has been dealt with: [cue] says how it went. */
     fun tell(cue: ShotCue) {
-        if (buzz || sound) if (gate.lets(cue, SystemClock.elapsedRealtime())) play(cue)
+        if (buzz || sound) if (gate.lets(cue, System.nanoTime() / 1_000_000)) play(cue)
     }
 
     private fun play(cue: ShotCue, buzzes: Boolean = true, sounds: Boolean = true) {
