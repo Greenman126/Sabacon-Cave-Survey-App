@@ -173,22 +173,25 @@ object ItemCodec {
             m[w.substring(0, eq)] = LineCodec.decodeValue(w.substring(eq + 1))
         }
         fun need(k: String) = m[k] ?: throw FormatException("missing $k")
-        fun dbl(k: String) = need(k).fastDoubleOrNull() ?: throw FormatException("bad $k")
+        fun dbl(k: String) = need(k).fastDoubleOrNull()?.takeIf { it.isFinite() } ?: throw FormatException("bad $k")
+        // An optional number: one that can't be read falls back as it always has, but NaN or
+        // infinity is refused, since it could never be written again and every save would fail.
+        fun opt(k: String): Double? = m[k]?.fastDoubleOrNull()?.also { if (!it.isFinite()) throw FormatException("bad $k") }
         val id = need("id").toLongOrNull() ?: throw FormatException("bad id")
         val sym = need("sym")
         val ink = Ink(
             weight = dbl("w"),
-            opacity = m["op"]?.fastDoubleOrNull() ?: 1.0,
+            opacity = opt("op") ?: 1.0,
             color = m["col"]?.let { (it.toLongOrNull(16) ?: throw FormatException("bad col")).toInt() or (0xff shl 24) },
         )
         val review = m["review"] == "1"
         val pts = parseNodes(need("pts"))
         return when (SymbolKind.of(need("kind"))) {
             SymbolKind.LINE -> LineItem(id, sym, ink, pts, m["rev"] == "1", m["closed"] == "1",
-                m["peak"]?.fastDoubleOrNull(), review).also { if (pts.size < 2) throw FormatException("line with ${pts.size} points") }
+                opt("peak"), review).also { if (pts.size < 2) throw FormatException("line with ${pts.size} points") }
             SymbolKind.AREA -> AreaItem(id, sym, ink, pts, review).also { if (pts.size < 3) throw FormatException("area with ${pts.size} points") }
             SymbolKind.POINT -> PointItem(id, sym, ink, pts.firstOrNull() ?: throw FormatException("point with no place"),
-                m["ang"]?.fastDoubleOrNull() ?: 0.0, m["sc"]?.fastDoubleOrNull() ?: 1.0, m["txt"], review, m["la"]?.fastDoubleOrNull())
+                opt("ang") ?: 0.0, opt("sc") ?: 1.0, m["txt"], review, opt("la"))
             null -> throw FormatException("unknown kind ${m["kind"]}")
         }
     }
@@ -231,7 +234,7 @@ object ItemCodec {
 
     fun num(v: Double, decimals: Int): String {
         if (!v.isFinite()) throw FormatException("not a number")
-        // Round half away from zero once, here, so decode(encode(x)) is stable.
+        // Round once, here (to the nearest, halves to even), so decode(encode(x)) is stable.
         var f = 1.0
         repeat(decimals) { f *= 10 }
         val r = round(v * f) / f

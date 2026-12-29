@@ -37,7 +37,7 @@ object CsvExport {
                 if (ShotFlag.SURFACE in s.flags) add("surface")
             }.joinToString(" ")
             row(s.from?.trim() ?: "", if (s.isLeg) s.to!!.trim() else "",
-                fmt(s.distance, 3), fmt(s.azimuth, 2), fmt(s.clino, 2),
+                fmt(s.distance, 3), cavesurvey.core.Decimals.bearing(s.azimuth, 2, if (info.angleUnit == "grads") 400.0 else 360.0), fmt(s.clino, 2),
                 type, flags, (if (s.isLeg) Extend.parse(s.extend)?.code else null) ?: "",
                 s.comment ?: "", time.format(s.time), s.source ?: "by hand")
         }
@@ -73,22 +73,22 @@ object WallsExport {
             if (!wrote.add(station)) return
             val l = data.lrud[station] ?: return
             fun v(x: Double?) = x?.let { fmt(it, 1) } ?: "--"
-            val facing = data.facing[station]?.let { "," + fmt(norm(data.degrees(it)), 1) } ?: ""
+            val facing = data.facing[station]?.let { "," + bearing(data.degrees(it), 1) } ?: ""
             line("${names.name(station)}\t<${v(l.left)},${v(l.right)},${v(l.up)},${v(l.down)}$facing>")
         }
         val splaysDone = HashSet<String>()
         fun splaysAt(station: String) {
             if (!splaysDone.add(station)) return
             for (s in data.splays[station].orEmpty()) {
-                line("${names.name(station)}\t-\t${fmt(s.distance, 2)}\t${fmt(norm(data.degrees(s.azimuth)), 1)}\t${signed(data.degrees(s.clino))}" +
+                line("${names.name(station)}\t-\t${fmt(s.distance, 2)}\t${bearing(data.degrees(s.azimuth), 1)}\t${signed(data.degrees(s.clino))}" +
                     comment(s.comment))
             }
         }
         for (leg in data.legs) {
             lrudLine(leg.from)
             splaysAt(leg.from)
-            val az = fmt(data.degrees(leg.fore.azimuth), 1) +
-                (leg.back?.let { "/" + fmt(data.degrees(it.azimuth), 1) } ?: "")
+            val az = bearing(data.degrees(leg.fore.azimuth), 1) +
+                (leg.back?.let { "/" + bearing(data.degrees(it.azimuth), 1) } ?: "")
             val inc = signed(data.degrees(leg.fore.clino)) +
                 (leg.back?.let { "/" + signed(data.degrees(it.clino)) } ?: "")
             val notes = buildList {
@@ -127,7 +127,6 @@ object WallsExport {
     }
 
     private fun signed(v: Double) = fmt(v, 1).let { if (it.startsWith("-")) it else "+$it" }
-    private fun norm(a: Double) = ((a % 360.0) + 360.0) % 360.0
     private fun comment(c: String?) = c?.let { "\t;" + clean(it) } ?: ""
     private fun clean(s: String) = s.replace('\r', ' ').replace('\n', ' ')
 }
@@ -192,9 +191,9 @@ object CompassExport {
             first = false
             line(columns(
                 names.name(leg.from), names.name(leg.to),
-                fmt(ft(leg.distance), 2), fmt(data.degrees(leg.fore.azimuth), 2), fmt(data.degrees(leg.fore.clino), 2),
+                fmt(ft(leg.distance), 2), bearing(data.degrees(leg.fore.azimuth), 2), fmt(data.degrees(leg.fore.clino), 2),
                 side(l?.left), side(l?.up), side(l?.down), side(l?.right),
-                back?.let { fmt(data.degrees(it.azimuth), 2) } ?: fmt(NO_BACKSIGHT, 2),
+                back?.let { bearing(data.degrees(it.azimuth), 2) } ?: fmt(NO_BACKSIGHT, 2),
                 back?.let { fmt(data.degrees(it.clino), 2) } ?: fmt(NO_BACKSIGHT, 2)) +
                 (if (flags.isNotEmpty()) " #|$flags#" else "") +
                 (if (notes.isNotEmpty()) " " + ascii(notes).take(80) else ""))

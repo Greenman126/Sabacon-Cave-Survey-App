@@ -5,11 +5,50 @@ object Stations {
     private val LETTERS = Regex("^(.*\\d)([a-z]+)$")
     private val NUMBER = Regex("^(.*?)(\\d+)$")
 
-    /** The next leg's stations: from the last leg's to-station, to the next number after it. */
+    /**
+     * The next leg's stations: from the last leg's to-station, to the next number after it.
+     * A backsight (a leg shot back the other way, 3 to 2 after 2 to 3) leaves the surveyor
+     * where they were, so it is skipped: after 2 to 3 and 3 to 2 the next leg is 3 to 4.
+     */
     fun next(shots: List<Shot>): Pair<String, String> {
-        val last = shots.lastOrNull { it.isLeg && !it.deleted } ?: return "0" to "1"
-        val from = last.to!!
-        return from to nextName(from, shots)
+        // Look back from the end for the newest leg that isn't a backsight. Usually that is the
+        // last leg itself, so this is one pass over the shots with nothing made along the way.
+        var i = shots.size - 1
+        var skipped: Shot? = null
+        while (i >= 0) {
+            val s = shots[i]
+            if (s.isLeg && !s.deleted) {
+                val a = s.from!!.trim(); val b = s.to!!.trim()
+                if (!isBacksight(shots, a, b)) return s.to!! to nextName(s.to!!, shots)
+                if (skipped == null) skipped = s
+                // Step past every shot of this backsight in one go.
+                while (i >= 0 && shots[i].let { it.isLeg && !it.deleted && it.from!!.trim() == a && it.to!!.trim() == b ||
+                        !it.isLeg || it.deleted }) i--
+                continue
+            }
+            i--
+        }
+        val last = skipped ?: return "0" to "1"
+        return last.to!! to nextName(last.to!!, shots)
+    }
+
+    /** Whether legs named [a] to [b] were first shot after a leg [b] to [a], so they are its backsight. */
+    private fun isBacksight(shots: List<Shot>, a: String, b: String): Boolean {
+        if (a == b) return false
+        for (s in shots) {
+            if (!s.isLeg || s.deleted) continue
+            val f = s.from!!; val t = s.to!!
+            if (same(f, a) && same(t, b)) return false
+            if (same(f, b) && same(t, a)) return true
+        }
+        return false
+    }
+
+    /** [name] trimmed equals [trimmed], without making a trimmed copy (names are rarely padded). */
+    private fun same(name: String, trimmed: String): Boolean {
+        if (name == trimmed) return true
+        if (name.isEmpty() || (!name[0].isWhitespace() && !name[name.length - 1].isWhitespace())) return false
+        return name.trim() == trimmed
     }
 
     /**

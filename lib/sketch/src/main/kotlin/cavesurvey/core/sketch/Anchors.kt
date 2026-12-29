@@ -174,8 +174,13 @@ object Relayout {
                     var turn = if (la != null && old != null) la - old else 0.0
                     while (turn > 180) turn -= 360
                     while (turn < -180) turn += 360
-                    if (abs(turn) < 0.05) item.copy(at = at)
-                    else item.copy(at = at, angle = normAngle(item.angle + turn), legAngle = la)
+                    when {
+                        // Its leg was deleted: it keeps its angle on the page, and from now on
+                        // turns with the leg it was tied to instead.
+                        lost -> item.copy(at = at, legAngle = la)
+                        abs(turn) < 0.05 -> item.copy(at = at)
+                        else -> item.copy(at = at, angle = normAngle(item.angle + turn), legAngle = la)
+                    }
                 }
             }.let { if (lost) it.withReview(true) else it }
             if (lost) retied++

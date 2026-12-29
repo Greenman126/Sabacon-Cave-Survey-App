@@ -515,7 +515,11 @@ class SketchSession(
     }
 
     private fun snapshotIfDue(s: SketchStore) {
-        if (s.snapshotDue) s.snapshot(renderer, centreline, titleOf(s))
+        if (!s.snapshotDue) return
+        // Show the change first: a snapshot of a big scrap takes a while, and the stroke just
+        // drawn has already left the screen's own layer.
+        publish()
+        s.snapshot(renderer, centreline, titleOf(s))
     }
 
     /** New station positions for this view. */

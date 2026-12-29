@@ -113,7 +113,13 @@ class SurveyFolder private constructor(
     private val pending = ArrayList<LogEntry>()
     private var nextSeq = 1L
     private var dedupe = HashSet<String>()
-    private var reduced: ShotReducer.Result = ShotReducer.Result(emptyList(), emptyList(), emptySet())
+    /**
+     * The shots as the log gives them. Each change makes a new one and never alters an old
+     * one, so screens read it without taking the lock: a reading being synced, or survey.svx
+     * being written, never holds up a frame.
+     */
+    @Volatile private var reduced: ShotReducer.Result = ShotReducer.Result(emptyList(), emptyList(), emptySet())
+    @Volatile private var pendingSize = 0
 
     /**
      * How long to wait after a change before rewriting survey.svx. 0 (the default) rewrites it
@@ -127,15 +133,15 @@ class SurveyFolder private constructor(
     private var svxDirtySince: Long? = null
     private var svxTimer: ScheduledFuture<*>? = null
 
-    lateinit var info: SurveyInfo
+    @Volatile lateinit var info: SurveyInfo
         private set
     lateinit var check: SurveyCheck
         private set
 
-    val shots: List<Shot> @Synchronized get() = reduced.shots
+    val shots: List<Shot> get() = reduced.shots
     /** Passage sizes typed in, by station; sides not typed are null. */
-    val typedLruds: Map<String, Lrud> @Synchronized get() = reduced.lruds
-    val pendingCount: Int @Synchronized get() = pending.size
+    val typedLruds: Map<String, Lrud> get() = reduced.lruds
+    val pendingCount: Int get() = pendingSize
 
     private fun load() {
         val leftovers = removeLeftoverTempFiles()
@@ -178,8 +184,10 @@ class SurveyFolder private constructor(
 
     private fun recompute() {
         val pendingSeqs = pending.map { it.seq }.toSet()
-        reduced = ShotReducer.reduce(entries + pending, pendingSeqs)
-        dedupe = HashSet(reduced.dedupeKeys)
+        val r = ShotReducer.reduce(entries + pending, pendingSeqs)
+        dedupe = HashSet(r.dedupeKeys)
+        pendingSize = pending.size
+        reduced = r
     }
 
     /**
@@ -193,6 +201,9 @@ class SurveyFolder private constructor(
         source: String? = null, index: Long? = null,
         roll: Double? = null, dip: Double? = null, comment: String? = null, raw: String? = null,
     ): RecordResult {
+        // Checked here, with a plain message, rather than deep in writing the line.
+        require(distance.isFinite() && azimuth.isFinite() && clino.isFinite()) { "a reading must be numbers: $distance $azimuth $clino" }
+        require(roll?.isFinite() != false && dip?.isFinite() != false) { "roll and dip must be numbers" }
         val key = if (source != null && index != null) "$source#$index" else null
         if (key != null && key in dedupe) return RecordResult.Duplicate(key)
         val e = LogEntry.Reading(nextSeq++, now(), kind, distance, azimuth, clino,

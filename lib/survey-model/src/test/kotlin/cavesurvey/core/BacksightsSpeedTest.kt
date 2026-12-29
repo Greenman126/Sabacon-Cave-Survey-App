@@ -14,16 +14,20 @@ class BacksightsSpeedTest {
     /** The search as it was: every earlier leg ending where this shot starts. */
     private fun reference(shots: List<Shot>, info: SurveyInfo): Map<Long, Backsights.Check> {
         val legs = LinkedHashMap<Pair<String, String>, MutableList<Shot>>()
+        val looseLegs = HashMap<Pair<String, String>, MutableList<Shot>>()
         val out = LinkedHashMap<Long, Backsights.Check>()
         for (s in shots) {
             if (s.deleted || !s.isLeg || s.kind == ShotKind.SCAN || ShotFlag.EXCLUDED in s.flags || s.distance <= 0) continue
             val a = s.from!!.trim(); val b = s.to!!.trim()
             if (a == b) continue
             // Reuse the real code for one shot at a time by giving it only the legs this shot can see.
-            val seen = legs.filterKeys { it == (b to a) || it.second == a }.values.flatten()
+            val seen = (legs[b to a] ?: looseLegs[b to a]).orEmpty() +
+                legs.filterKeys { it != (b to a) && it.second == a }.values.flatten()
             val one = Backsights.checks(seen + s, info)[s.id]
             if (one != null) out[s.id] = one
-            legs.getOrPut(a to b) { ArrayList() } += s
+            // A loose backsight (found by pointing back, not by its name) isn't a shot of its named leg.
+            val loose = one != null && (b to a) !in legs && (b to a) !in looseLegs
+            if (loose) looseLegs.getOrPut(a to b) { ArrayList() } += s else legs.getOrPut(a to b) { ArrayList() } += s
         }
         return out
     }

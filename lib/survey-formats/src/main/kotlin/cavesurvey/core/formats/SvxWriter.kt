@@ -60,6 +60,11 @@ object SvxWriter {
         appendLine("*data normal from to tape compass clino")
         val live = shots.filter { !it.deleted }
         for (s in live) {
+            // A shot whose numbers aren't numbers can't be written; the other exports leave it out too.
+            if (!s.distance.isFinite() || !s.azimuth.isFinite() || !s.clino.isFinite()) {
+                if (!legsOnly) appendLine("; left out: a shot from ${s.from ?: "?"} whose numbers can't be read")
+                continue
+            }
             if (legsOnly && (s.isSplay || s.kind == ShotKind.SCAN || s.from.isNullOrBlank() ||
                     s.to.isNullOrBlank() || ShotFlag.EXCLUDED in s.flags)) continue
             val from = s.from?.let { names.svx(it) }

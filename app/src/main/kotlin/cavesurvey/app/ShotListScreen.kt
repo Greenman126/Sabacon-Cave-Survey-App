@@ -53,7 +53,6 @@ import cavesurvey.core.Extend
 import cavesurvey.core.plot.ExtendedProfile
 import cavesurvey.core.ShotExtend
 import cavesurvey.core.survex.CavernLayout
-import java.util.Locale
 
 /**
  * The shot list. On the Tab Active2 held sideways (about 960 dp wide) the list and the
@@ -460,7 +459,11 @@ private fun arrow(e: Extend) = when (e) {
     Extend.VERTICAL -> "↕"
 }
 
-fun fmt(v: Double, decimals: Int): String = String.format(Locale.ROOT, "%.${decimals}f", v)
+/**
+ * [v] with [decimals] places. The same text as String.format(Locale.ROOT, "%.Nf"), from the
+ * libraries' own formatter, which is many times quicker on Android (every row of the shot list uses it).
+ */
+fun fmt(v: Double, decimals: Int): String = cavesurvey.core.Decimals.fixed(v, decimals)
 
 /** The next leg's stations. Instrument shots use the same rule (see [Stations]). */
 fun nextStations(shots: List<Shot>): Pair<String, String> = Stations.next(shots)

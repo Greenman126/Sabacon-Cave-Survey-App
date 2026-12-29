@@ -27,6 +27,9 @@ object Backsights {
     const val FIND_LENGTH_FRACTION = 0.10
     const val FIND_MIN_LENGTH_M = 0.3
     const val STEEP_DEGREES = 75.0
+    /** How close in length a backsight must be to be named as one when shot: 3%, or 0.1 m on a short leg. */
+    const val NAME_LENGTH_FRACTION = 0.03
+    const val NAME_MIN_LENGTH_M = 0.1
 
     /** How far a backsight is off its foresight, in degrees; [azimuthOff] is null on a steep leg. */
     data class Check(val foreFrom: String, val foreTo: String, val azimuthOff: Double?, val inclinationOff: Double) {
@@ -45,13 +48,17 @@ object Backsights {
         // that end where a shot starts doesn't look through every leg (which made this slow on big surveys).
         val endingAt = HashMap<String, MutableList<Pair<String, String>>>()
         val out = LinkedHashMap<Long, Check>()
+        val looseLegs = HashMap<Pair<String, String>, MutableList<Shot>>()
         for (s in shots) {
             if (!usable(s)) continue
             val a = s.from!!.trim()
             val b = s.to!!.trim()
             if (a == b) continue
             val d = s.distance; val az = s.azimuth * toDeg; val inc = s.clino * toDeg
-            val named = legs[b to a]
+            // A shot named back along a leg is checked against that leg's own shots; when the only
+            // shots with that name were themselves taken for a loose backsight (a real leg that
+            // happened to turn back down the passage), against those.
+            val named = legs[b to a] ?: looseLegs[b to a]
             val check = if (named != null) {
                 offBy(az, inc, mean(named, toDeg), b, a)
             } else {
@@ -61,9 +68,57 @@ object Backsights {
                 }.minByOrNull { abs(it.azimuthOff ?: 0.0) + abs(it.inclinationOff) }
             }
             if (check != null) out[s.id] = check
-            legs.getOrPut(a to b) { endingAt.getOrPut(b) { ArrayList() } += (a to b); ArrayList() } += s
+            // A loose backsight (a BRIC4 one named as the next leg, 3 to 4 when it was shot back
+            // along 2 to 3) is not a shot of the leg its name gives. Kept out, it can't be
+            // averaged into that leg's real foresight later, which made a good backsight from 4
+            // to 3 look several degrees off, or hid it.
+            val loose = check != null && named == null
+            if (loose) looseLegs.getOrPut(a to b) { ArrayList() } += s
+            else legs.getOrPut(a to b) { endingAt.getOrPut(b) { ArrayList() } += (a to b); ArrayList() } += s
         }
         return out
+    }
+
+    /**
+     * The leg that [readings] (shots just taken from one station, not yet named) were shot back
+     * along, as (its from-station, its to-station), or null. A leg counts when it ends where the
+     * readings start and every reading reverses it closely: within [AGREE_DEGREES] in azimuth
+     * and inclination and [NAME_LENGTH_FRACTION] in length, so a real new leg that happens to
+     * turn back down the passage is not taken for one. With [marked] (the instrument says the
+     * shot is a backsight) the loose window used to find backsights is enough.
+     * The instrument link uses this to name a backsight 3 to 2 rather than 3 to 4.
+     */
+    fun reversedLeg(shots: List<Shot>, info: SurveyInfo, station: String,
+                    readings: List<Triple<Double, Double, Double>>, marked: Boolean = false): Pair<String, String>? {
+        if (readings.isEmpty()) return null
+        val toDeg = if (info.angleUnit == "grads") 0.9 else 1.0
+        val minLength = if (info.lengthUnit == "feet") FIND_MIN_LENGTH_M / 0.3048 else FIND_MIN_LENGTH_M
+        val nameMin = if (info.lengthUnit == "feet") NAME_MIN_LENGTH_M / 0.3048 else NAME_MIN_LENGTH_M
+        val st = station.trim()
+        val legs = LinkedHashMap<Pair<String, String>, MutableList<Shot>>()
+        for (s in shots) {
+            if (!usable(s)) continue
+            val a = s.from!!.trim(); val b = s.to!!.trim()
+            if (b != st || a == b) continue
+            legs.getOrPut(a to b) { ArrayList() } += s
+        }
+        var best: Pair<String, String>? = null
+        var bestOff = Double.MAX_VALUE
+        for ((key, list) in legs) {
+            val fore = mean(list, toDeg)
+            var off = 0.0
+            val all = readings.all { (d, rawAz, rawInc) ->
+                val az = rawAz * toDeg; val inc = rawInc * toDeg
+                val ok = if (marked) looselyReverses(d, az, inc, fore, minLength) else {
+                    offBy(az, inc, fore, key.first, key.second).agrees &&
+                        abs(d - fore.distance) <= maxOf(NAME_LENGTH_FRACTION * (d + fore.distance) / 2, nameMin)
+                }
+                if (ok) off += abs(if (steep(inc, fore)) 0.0 else turn(az, fore.azimuth)) + abs(inc + fore.inclination)
+                ok
+            }
+            if (all && off < bestOff) { bestOff = off; best = key }
+        }
+        return best
     }
 
     /**

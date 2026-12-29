@@ -14,12 +14,12 @@ import kotlin.math.sqrt
  * north); on the extended profile x is the distance along and y is minus the height.
  */
 data class P2(val x: Double, val y: Double) {
-    operator fun plus(o: P2) = P2(x + o.x, y + o.y)
-    operator fun minus(o: P2) = P2(x - o.x, y - o.y)
-    operator fun times(k: Double) = P2(x * k, y * k)
-    fun dot(o: P2) = x * o.x + y * o.y
+    operator fun plus(o: P2): P2 = P2(x + o.x, y + o.y)
+    operator fun minus(o: P2): P2 = P2(x - o.x, y - o.y)
+    operator fun times(k: Double): P2 = P2(x * k, y * k)
+    fun dot(o: P2): Double = x * o.x + y * o.y
     val length: Double get() = hypot(x, y)
-    fun distance(o: P2) = hypot(x - o.x, y - o.y)
+    fun distance(o: P2): Double = hypot(x - o.x, y - o.y)
     fun normalized(): P2 { val l = length; return if (l > 0) P2(x / l, y / l) else this }
 
     companion object { val ZERO = P2(0.0, 0.0) }
@@ -35,10 +35,10 @@ sealed interface Seg {
 
 /** x' = a·x + c·y + e,  y' = b·x + d·y + f (the same layout as SVG's matrix()). */
 data class Affine(val a: Double, val b: Double, val c: Double, val d: Double, val e: Double, val f: Double) {
-    fun map(p: P2) = P2(a * p.x + c * p.y + e, b * p.x + d * p.y + f)
+    fun map(p: P2): P2 = P2(a * p.x + c * p.y + e, b * p.x + d * p.y + f)
 
     /** This transform applied after [o]. */
-    fun after(o: Affine) = Affine(
+    fun after(o: Affine): Affine = Affine(
         a * o.a + c * o.b, b * o.a + d * o.b,
         a * o.c + c * o.d, b * o.c + d * o.d,
         a * o.e + c * o.f + e, b * o.e + d * o.f + f,
@@ -46,8 +46,8 @@ data class Affine(val a: Double, val b: Double, val c: Double, val d: Double, va
 
     companion object {
         val IDENTITY = Affine(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
-        fun translate(x: Double, y: Double) = Affine(1.0, 0.0, 0.0, 1.0, x, y)
-        fun scale(sx: Double, sy: Double = sx) = Affine(sx, 0.0, 0.0, sy, 0.0, 0.0)
+        fun translate(x: Double, y: Double): Affine = Affine(1.0, 0.0, 0.0, 1.0, x, y)
+        fun scale(sx: Double, sy: Double = sx): Affine = Affine(sx, 0.0, 0.0, sy, 0.0, 0.0)
         fun rotate(radians: Double): Affine { val c = cos(radians); val s = sin(radians); return Affine(c, s, -s, c, 0.0, 0.0) }
     }
 }
@@ -56,7 +56,7 @@ data class Affine(val a: Double, val b: Double, val c: Double, val d: Double, va
 class Path2(val segs: List<Seg>) {
     val isEmpty: Boolean get() = segs.none { it !is Seg.MoveTo && it !is Seg.Close }
 
-    fun transform(t: Affine) = Path2(segs.map {
+    fun transform(t: Affine): Path2 = Path2(segs.map {
         when (it) {
             is Seg.MoveTo -> Seg.MoveTo(t.map(it.p))
             is Seg.LineTo -> Seg.LineTo(t.map(it.p))
@@ -66,7 +66,7 @@ class Path2(val segs: List<Seg>) {
     })
 
     /** Mirror in the x axis (y → −y). */
-    fun mirrorY() = transform(Affine.scale(1.0, -1.0))
+    fun mirrorY(): Path2 = transform(Affine.scale(1.0, -1.0))
 
     /** Bounds of every point and control point, or null for an empty path. */
     fun bounds(): Box? {
@@ -136,14 +136,14 @@ class Path2(val segs: List<Seg>) {
 data class Contour(val points: List<P2>, val closed: Boolean)
 
 data class Box(val left: Double, val top: Double, val right: Double, val bottom: Double) {
-    fun include(p: P2) = Box(min(left, p.x), min(top, p.y), max(right, p.x), max(bottom, p.y))
-    fun union(o: Box) = Box(min(left, o.left), min(top, o.top), max(right, o.right), max(bottom, o.bottom))
-    fun inset(d: Double) = Box(left + d, top + d, right - d, bottom - d)
+    fun include(p: P2): Box = Box(min(left, p.x), min(top, p.y), max(right, p.x), max(bottom, p.y))
+    fun union(o: Box): Box = Box(min(left, o.left), min(top, o.top), max(right, o.right), max(bottom, o.bottom))
+    fun inset(d: Double): Box = Box(left + d, top + d, right - d, bottom - d)
     val width: Double get() = right - left
     val height: Double get() = bottom - top
     val centerX: Double get() = (left + right) / 2
-    fun intersects(o: Box) = left <= o.right && o.left <= right && top <= o.bottom && o.top <= bottom
-    fun contains(p: P2) = p.x in left..right && p.y in top..bottom
+    fun intersects(o: Box): Boolean = left <= o.right && o.left <= right && top <= o.bottom && o.top <= bottom
+    fun contains(p: P2): Boolean = p.x in left..right && p.y in top..bottom
 }
 
 fun cubicAt(p0: P2, c1: P2, c2: P2, p3: P2, t: Double): P2 {
@@ -225,7 +225,7 @@ class Measure(val points: List<P2>) {
     }
 }
 
-fun angleOf(v: P2) = atan2(v.y, v.x)
+fun angleOf(v: P2): Double = atan2(v.y, v.x)
 
 /** Shortest distance from [p] to the segment [a]–[b], and the clamped position along it (0..1). */
 fun segmentDistance(p: P2, a: P2, b: P2): Pair<Double, Double> {

@@ -55,6 +55,19 @@ object Decimals {
      * [value] with up to [decimals] places and no trailing zeros, and never "-0": the way the
      * shot log and sketch files write numbers.
      */
+    /**
+     * A compass bearing with [decimals] places, always from 0 up to but not including the full
+     * circle ([full] is 360 for degrees, 400 for grads): 359.97 to one place is "0.0", not
+     * "360.0", and -0.4 is "359.6".
+     */
+    fun bearing(value: Double, decimals: Int, full: Double = 360.0): String {
+        if (!value.isFinite()) return fixed(value, decimals)
+        var v = ((value % full) + full) % full
+        var text = fixed(v, decimals)
+        if (text.toDouble() >= full) { v = 0.0; text = fixed(v, decimals) }
+        return text
+    }
+
     fun trimmed(value: Double, decimals: Int): String {
         var s = fixed(value, decimals)
         if ('.' in s) s = s.trimEnd('0').trimEnd('.')

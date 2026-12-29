@@ -65,7 +65,12 @@ sealed class LogEntry {
         val changes: Map<String, String?>,
     ) : LogEntry() {
         companion object {
-            val KEYS = setOf("from", "to", "dist", "az", "inc", "comment", "flags", "extend")
+            /**
+             * What an edit may change. idx, roll and raw only complete a reading that was kept
+             * without its instrument number when the link dropped part way through it; older
+             * copies of the app read them and leave the shot as it was.
+             */
+            val KEYS = setOf("from", "to", "dist", "az", "inc", "comment", "flags", "extend", "idx", "roll", "raw")
         }
     }
 

@@ -8,10 +8,6 @@ import cavesurvey.core.SurveyInfo
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.sin
 
 /**
  * One shot read from another program's file. Lengths are in the survey's unit
@@ -164,9 +160,6 @@ object SurveyImport {
         }
         return ExportData(SurveyInfo(name = "import"), asShots).facing
     }
-
-    /** The way the passage runs at [station], in degrees; 0 when no leg reaches it. */
-    internal fun passageAt(station: String, shots: List<ImportedShot>): Double = passages(shots)[station] ?: 0.0
 
     /**
      * Adds passage-size splays after the first shot that names each station. Stations that

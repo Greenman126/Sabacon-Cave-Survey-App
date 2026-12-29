@@ -120,6 +120,7 @@ class Bric4Driver(
             return
         }
         for (c in needed) link.subscribe(Bric4.MEAS_SERVICE, c)
+        assembler.newLink()
         // Start from the survey's highest saved shot number, so a shot lost right after
         // connecting shows up as a gap.
         highest = host.lastSavedIndex(source)

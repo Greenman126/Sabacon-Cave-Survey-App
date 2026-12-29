@@ -56,14 +56,6 @@ const val SWIVEL_TILT = 18f
 /** How long after the last touch of the bearing picker the plot settles back to level, ms. */
 const val SWIVEL_SETTLE_MS = 900L
 
-/** The full name of a compass point, for "looking northeast". */
-fun compassWords(b: Double): String = when (compassPoint(b)) {
-    "N" -> "north"; "NNE" -> "north-northeast"; "NE" -> "northeast"; "ENE" -> "east-northeast"
-    "E" -> "east"; "ESE" -> "east-southeast"; "SE" -> "southeast"; "SSE" -> "south-southeast"
-    "S" -> "south"; "SSW" -> "south-southwest"; "SW" -> "southwest"; "WSW" -> "west-southwest"
-    "W" -> "west"; "WNW" -> "west-northwest"; "NW" -> "northwest"; else -> "north-northwest"
-}
-
 /** "Facing 045° (NE)". */
 fun facingLabel(b: Double) = "Facing ${bearingLabel(b)} (${compassPoint(b)})"
 

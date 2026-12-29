@@ -43,6 +43,14 @@ class AndroidBleLink(private val context: Context, private val device: Bluetooth
     private var timer: Runnable? = null
     /** Bumped on every open and close, so Android callbacks for an older link are ignored. */
     private var generation = 0
+    /**
+     * Writes without response on Android 12 and older that were moved on from before their
+     * callback arrived. Android still calls back for each, in order, so those callbacks are
+     * skipped rather than taken as the end of a later request.
+     */
+    private var lateWriteCallbacks = 0
+    /** Times a write was refused because Android was still busy, for the request now running. */
+    private var busyRetries = 0
 
     override fun open(callback: GattCallback, waitForDevice: Boolean) {
         h.post {
@@ -91,6 +99,8 @@ class AndroidBleLink(private val context: Context, private val device: Bluetooth
         disarm()
         queue.clear()
         busy = null
+        lateWriteCallbacks = 0
+        busyRetries = 0
         gatt?.let { g ->
             try { g.disconnect() } catch (_: Exception) { }
             try { g.close() } catch (_: Exception) { }
@@ -112,9 +122,12 @@ class AndroidBleLink(private val context: Context, private val device: Bluetooth
         val g = gatt ?: return
         val op = queue.removeFirstOrNull() ?: return
         busy = op
+        busyRetries = 0
         // Turning on notifications can make Android ask for a PIN (the SAP5's is 000000), and
-        // the person needs time to type it.
-        arm(if (op is Op.Subscribe) SUBSCRIBE_MS else OP_MS, "the instrument stopped answering")
+        // the person needs time to type it. A bigger MTU is only a nicety: a device that never
+        // answers the request keeps the usual size, and the link carries on.
+        if (op is Op.Mtu) arm(OP_MS) { if (busy === op) opDone(true, "") }
+        else arm(if (op is Op.Subscribe) SUBSCRIBE_MS else OP_MS, "the instrument stopped answering")
         val started = when (op) {
             is Op.Subscribe -> startSubscribe(g, op)
             is Op.Write -> startWrite(g, op)
@@ -160,23 +173,38 @@ class AndroidBleLink(private val context: Context, private val device: Bluetooth
         val withResponse = chr.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0
         val type = if (withResponse) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
             else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-        val ok = if (Build.VERSION.SDK_INT >= 33) {
-            g.writeCharacteristic(chr, op.value, type) == BluetoothStatusCodes.SUCCESS
-        } else {
-            chr.writeType = type
-            @Suppress("DEPRECATION")
-            chr.value = op.value
-            @Suppress("DEPRECATION")
-            g.writeCharacteristic(chr)
+        if (Build.VERSION.SDK_INT >= 33) {
+            val code = g.writeCharacteristic(chr, op.value, type)
+            if (code == BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY && busyRetries < BUSY_RETRIES) {
+                // Android hasn't finished sending the last write yet: try again in a moment,
+                // rather than taking it as the link being gone.
+                busyRetries++
+                h.postDelayed({ if (busy === op) gatt?.let { if (!startWrite(it, op)) lost("Bluetooth refused a request to the instrument") } }, BUSY_RETRY_MS)
+                return true
+            }
+            return code == BluetoothStatusCodes.SUCCESS
         }
-        // A write without response gets no callback on older Android; move on at once.
-        if (ok && !withResponse && Build.VERSION.SDK_INT < 33) h.post { opDone(true, "") }
+        chr.writeType = type
+        @Suppress("DEPRECATION")
+        chr.value = op.value
+        @Suppress("DEPRECATION")
+        val ok = g.writeCharacteristic(chr)
+        // Android 12 and older call back for a write without response too, once the packet is
+        // on its way, and refuse the next request until then. Wait for that callback, but not
+        // for long: if it is slow, move on and skip it when it comes.
+        if (ok && !withResponse) {
+            h.postDelayed({
+                if (busy === op) { lateWriteCallbacks++; opDone(true, "") }
+            }, NO_RESPONSE_WAIT_MS)
+        }
         return ok
     }
 
-    private fun arm(ms: Long, reason: String) {
+    private fun arm(ms: Long, reason: String) = arm(ms) { lost(reason) }
+
+    private fun arm(ms: Long, onTimeout: () -> Unit) {
         disarm()
-        val t = Runnable { timer = null; lost(reason) }
+        val t = Runnable { timer = null; onTimeout() }
         timer = t
         h.postDelayed(t, ms)
     }
@@ -190,7 +218,11 @@ class AndroidBleLink(private val context: Context, private val device: Bluetooth
         private fun on(block: () -> Unit) { h.post { if (gen == generation) block() } }
 
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) = on {
-            if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+            if (newState == BluetoothProfile.STATE_CONNECTED && status != BluetoothGatt.GATT_SUCCESS) {
+                // Connected, but Android says something went wrong: nothing more will come, so
+                // say so now rather than leave the link waiting.
+                lost(describe(status))
+            } else if (newState == BluetoothProfile.STATE_CONNECTED) {
                 // Connected: finding the services gets the usual time limit, waiting open or not.
                 arm(CONNECT_MS, "couldn't read the instrument's services")
                 try { g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) } catch (_: Exception) { }
@@ -218,6 +250,12 @@ class AndroidBleLink(private val context: Context, private val device: Bluetooth
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) = on {
+            if (lateWriteCallbacks > 0) {
+                // The callback of a write without response that was already moved on from.
+                lateWriteCallbacks--
+                return@on
+            }
+            if (busy !is Op.Write) return@on
             opDone(status == BluetoothGatt.GATT_SUCCESS, "the instrument refused a command")
         }
 
@@ -241,6 +279,11 @@ class AndroidBleLink(private val context: Context, private val device: Bluetooth
         const val CONNECT_MS = 20_000L
         const val OP_MS = 6_000L
         const val SUBSCRIBE_MS = 45_000L
+        /** How long to wait for Android's callback for a write without response (Android 12 and older). */
+        const val NO_RESPONSE_WAIT_MS = 1_000L
+        /** Android 13 and later: how often, and how far apart, a write refused as busy is tried again. */
+        const val BUSY_RETRIES = 5
+        const val BUSY_RETRY_MS = 40L
 
         fun describe(status: Int): String = when (status) {
             0 -> "the link closed"

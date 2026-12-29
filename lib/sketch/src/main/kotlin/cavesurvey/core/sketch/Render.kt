@@ -13,7 +13,6 @@ import cavesurvey.core.geom.P2
 import cavesurvey.core.geom.Path2
 import cavesurvey.core.geom.Seg
 import cavesurvey.core.geom.angleOf
-import cavesurvey.core.geom.segmentDistance
 import cavesurvey.core.geom.distanceTo
 
 /** One thing to draw, in page metres. The screen, the SVG file and later exports all draw these. */

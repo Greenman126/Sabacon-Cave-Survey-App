@@ -67,7 +67,11 @@ object ShotReducer {
                 is LogEntry.Edit -> {
                     val s = byId[e.target]
                     if (s == null) { warnings += ReplayWarning(e.seq, "edit of unknown shot ${e.target}"); continue }
-                    byId[e.target] = applyEdit(s, e)
+                    val edited = applyEdit(s, e)
+                    // A reading first kept without its instrument number (the link dropped part
+                    // way through) gets it here, and from then on counts as that reading.
+                    if (edited.index != null && s.index == null && edited.source != null) keys += "${edited.source}#${edited.index}"
+                    byId[e.target] = edited
                 }
                 is LogEntry.Delete -> {
                     val s = byId[e.target]
@@ -89,15 +93,25 @@ object ShotReducer {
         return Result(byId.values.toList(), warnings, keys, lruds)
     }
 
+    private fun finite(v: String?): Double? = v?.fastDoubleOrNull()?.takeIf { it.isFinite() }
+
     private fun applyEdit(s: Shot, e: LogEntry.Edit): Shot {
+        val completing = s.index == null && s.source != null && "idx" in e.changes
         var r = s
         for ((k, v) in e.changes) {
             r = when (k) {
                 "from" -> r.copy(from = v)
                 "to" -> r.copy(to = v)
-                "dist" -> v?.fastDoubleOrNull()?.let { r.copy(distance = it) } ?: r
-                "az" -> v?.fastDoubleOrNull()?.let { r.copy(azimuth = it) } ?: r
-                "inc" -> v?.fastDoubleOrNull()?.let { r.copy(clino = it) } ?: r
+                // A number that can't be read, or isn't one (NaN, infinity), leaves the shot as it was,
+                // as a reading with such a number is never stored in the first place.
+                "dist" -> finite(v)?.let { r.copy(distance = it) } ?: r
+                "az" -> finite(v)?.let { r.copy(azimuth = it) } ?: r
+                "inc" -> finite(v)?.let { r.copy(clino = it) } ?: r
+                // Completing a reading kept without its instrument number: only then, since an
+                // instrument's number and packets never change once a reading has them.
+                "idx" -> if (completing) v?.toLongOrNull()?.takeIf { it >= 0 }?.let { r.copy(index = it) } ?: r else r
+                "roll" -> if (completing) finite(v)?.let { r.copy(roll = it) } ?: r else r
+                "raw" -> if (completing && v != null) r.copy(raw = v) else r
                 "comment" -> r.copy(comment = v)
                 "flags" -> r.copy(flags = try { ShotFlag.parseSet(v ?: "") } catch (_: FormatException) { r.flags })
                 "extend" -> r.copy(extend = v)

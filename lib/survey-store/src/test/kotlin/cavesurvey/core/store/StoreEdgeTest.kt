@@ -89,3 +89,18 @@ class StoreEdgeTest {
         assertEquals(0, again.shots.size)
     }
 }
+
+class RecordValidationTest {
+    @Test
+    fun aReadingThatIsNotNumbersIsRefusedPlainlyAndUsesNoNumber() {
+        val s = SurveyFolder.create(Files.createTempDirectory("v").toFile().resolve("s"), SurveyInfo("v"))
+        val first = s.record(ShotKind.MANUAL, 1.0, 1.0, 1.0) as RecordResult.Saved
+        for (bad in listOf(Double.NaN, Double.POSITIVE_INFINITY)) {
+            val e = kotlin.runCatching { s.record(ShotKind.MANUAL, bad, 1.0, 1.0) }.exceptionOrNull()
+            assertTrue(e is IllegalArgumentException && "numbers" in e.message!!, "$e")
+        }
+        val ok = s.record(ShotKind.MANUAL, 1.0, 1.0, 1.0) as RecordResult.Saved
+        assertEquals(first.shot.id + 1, ok.shot.id, "a refused reading used up an entry number")
+        assertEquals(2, s.shots.size)
+    }
+}

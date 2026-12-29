@@ -220,3 +220,50 @@ Every other new test passes: the durable writes, geometry, PDF structure, survey
 round trip, odd station names, 6-thread saving, nearest-item search and bearing averages held
 up. The failing tests are committed failing on purpose, as the record of each bug; Phase 3
 makes them pass without changing them.
+
+## Phase 3: root-cause fixes and cleanup
+
+All 11 failing tests from Phase 2 now pass, unchanged. 382 tests pass (one more test added
+here, for the new check on readings).
+
+| Bug | Cause | Fix |
+|---|---|---|
+| Backsight shot with the instrument named as a new station | `LiveShots` always named three agreeing shots as the next leg. | `Backsights.reversedLeg` finds the leg the shots reverse; the leg is named back along it (2 to 1) when every shot agrees within 2 degrees and 3% of length, or within the loose finding window when the instrument marks it as a backsight. A real leg that only roughly turns back keeps the new station's name. |
+| Next leg starts from the wrong station after a backsight | `Stations.next` took the last leg's to-station. | It skips legs first shot after their reverse, so the surveyor stays where they were. |
+| Good backsight shown 45 degrees off | `Backsights.checks` added a loose backsight to the shots of its named leg. | Loose backsights are kept apart, and used only when no real shots of that leg exist (so a real leg that turns straight back still has its own backsight found). |
+| "360.0" in exports | Bearings were rounded after being put in 0 to 360. | `Decimals.bearing` wraps after rounding; Walls, Compass, CSV and the survey sheet use it (and grads go to 400). |
+| SvxWriter throws on a shot that isn't numbers | `measure` requires finite numbers. | Such a shot is left out with a comment line, as the other exports already do. |
+| An edit line can set a number to NaN | The replay applied any number it could parse. | NaN and infinity in an edit leave the shot as it was. |
+| Reading the shots waits for a save | The getters were `@Synchronized` on the lock held through syncs and survey.svx rewrites. | The replayed result is immutable, so it is published through a `@Volatile` field and read without the lock (the unsaved count too). |
+| Symbol turned when its leg is deleted | Relayout turned it by the angle between the new leg and the deleted one. | It keeps its angle and turns with the new leg from then on. |
+| NaN in a sketch file breaks every save | Optional numbers were read without a finite check. | NaN or infinity in any number makes the item unreadable, like other damage; unreadable numbers still fall back as before. |
+| Half-received BRIC4 shot never completed | The assembler kept the last primary packet across reconnects and dropped the catch-up's copy as a repeat; `LiveShots` only skipped a full copy of a kept shot. | The assembler forgets it on a new link; the full copy completes the kept shot with an edit (`idx`, `roll`, `raw`, new edit keys that only apply to a reading with no number yet; older copies of the app ignore them), and the replay then counts it as that reading. |
+
+App fixes (built and tested by GitHub Actions):
+- Select, dragging one point of a curve moved the curve handle that belongs to the previous
+  point, putting a kink there. Now only the handles next to the point move.
+- A sketch's 50th change waited for the whole snapshot before showing; the change is shown
+  first, then the snapshot is written.
+- Bluetooth LE on Android 12 and older: a write without response was taken as finished at
+  once, while Android was still busy with it and would refuse the next request. The link now
+  waits for Android's callback (up to 1 s, skipping it if it comes later). On Android 13 and
+  later a write refused as busy is tried again (up to 5 times, 40 ms apart) instead of ending
+  the link. A device that connects with an error status, or never answers the MTU request,
+  no longer leaves the link waiting.
+
+Validation at a module boundary: `SurveyFolder.record` refuses a reading that isn't numbers
+with a plain message, before it takes an entry number.
+
+Cleanup:
+- Removed dead code: `InstrumentController.clearFound`, `compassWords`, `SurveyImport.passageAt`.
+  `AppModel.showSurvex` stays: it is the hook the screen picture tests on other branches use.
+- Removed 13 unused imports (ShotDialog, SketchEdit, PlotScreen, SketchScreen, SurveyImport, Render).
+- The app's own number formatting duplicated `Decimals.fixed` with `String.format`; it now
+  calls `Decimals.fixed`, which gives the same text (DecimalsTest checks this against
+  `String.format`) and is many times quicker.
+- Explicit return types on the geometry library's public one-line functions.
+
+Left as they are, with the reason:
+- `SketchScreen.kt` and `PlotScreen.kt` are long composables, but they can only be built and
+  tried on GitHub here; splitting them without a device to try them on risks more than it saves.
+- `PdfDecimals` copies `Decimals` on purpose, so the PDF library needs nothing else.

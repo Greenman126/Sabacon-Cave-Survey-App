@@ -231,6 +231,15 @@ class Bric4Assembler(private val source: String) {
     /** Closes a measurement still waiting for its other packets. */
     fun flush(): Out = close(problems = emptyList(), errorBytes = null)
 
+    /**
+     * A new link: forget the last primary packet. A repeat is only ever sent straight after the
+     * first copy on the same link; after a reconnect the same bytes are the memory catch-up
+     * sending again a shot that was cut off, and they must be read, not dropped.
+     */
+    fun newLink() {
+        previousPrimary = null
+    }
+
     private fun close(problems: List<Bric4.Problem>, errorBytes: ByteArray?): Out {
         val m = open ?: return Out()
         open = null

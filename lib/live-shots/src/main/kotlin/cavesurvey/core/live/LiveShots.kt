@@ -8,6 +8,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 import cavesurvey.core.Stations
+import cavesurvey.core.Backsights
 import cavesurvey.core.instrument.Bric4
 import cavesurvey.core.instrument.Bric4Assembler
 import cavesurvey.core.instrument.InstrumentHost
@@ -33,15 +34,33 @@ class LiveShots(private val survey: SurveyFolder) {
     fun record(reading: InstrumentReading): Result {
         val r = inSurveyUnits(reading, survey.info.lengthUnit, survey.info.angleUnit)
         val shots = survey.shots
-        if (keptWithoutNumber(shots, r)) return Result(SaveOutcome.ALREADY_HAD)
+        keptWithoutNumber(shots, r)?.let { kept ->
+            // The whole shot again, from the instrument's memory: give the copy kept when the
+            // link dropped its number, roll and packets, so it is complete and counts as that
+            // reading from now on. Nothing new is stored.
+            val changes = LinkedHashMap<String, String?>()
+            changes["idx"] = r.index.toString()
+            r.roll?.let { changes["roll"] = cavesurvey.core.LineCodec.num(it) }
+            changes["raw"] = r.raw
+            return if (survey.edit(kept.id, changes) == null) Result(SaveOutcome.ALREADY_HAD)
+            else Result(SaveOutcome.NOT_SAVED_YET, kept, notSavedReason = "the shot's number couldn't be saved yet")
+        }
         val (station, nextStation) = Stations.next(shots)
         val comment = commentFor(r)
         val run = if (r.scan) emptyList() else matchingRun(shots, station, r)
         val makesLeg = run.size == LEG_SHOTS - 1
+        // Three agreeing shots that closely reverse the leg ending here (or that the instrument
+        // marks as a backsight) are a backsight: named 3 to 2 after 2 to 3, so Survex, the
+        // exports and the next station all see it as that leg, not as a new station 4 on top of 2.
+        val legTo = if (!makesLeg) nextStation else
+            Backsights.reversedLeg(shots, survey.info, station,
+                run.map { Triple(it.distance, it.azimuth, it.clino) } + Triple(r.distance, r.azimuth, r.clino),
+                marked = r.notes.any { it.equals("Backsight", ignoreCase = true) })
+                ?.first ?: nextStation
         val res = survey.record(
             kind = if (r.scan) ShotKind.SCAN else ShotKind.SHOT,
             distance = r.distance, azimuth = r.azimuth, clino = r.clino,
-            from = station, to = if (makesLeg) nextStation else null,
+            from = station, to = if (makesLeg) legTo else null,
             source = r.source, index = r.index, roll = r.roll, dip = r.dip, comment = comment, raw = r.raw,
         )
         return when (res) {
@@ -51,9 +70,9 @@ class LiveShots(private val survey: SurveyFolder) {
                 if (makesLeg) {
                     // The earlier shots of the leg get its to-station too. Each edit is its own
                     // line in shots.log; the readings are already safe either way.
-                    for (s in run) survey.edit(s.id, mapOf("to" to nextStation))
+                    for (s in run) survey.edit(s.id, mapOf("to" to legTo))
                 }
-                Result(SaveOutcome.SAVED, res.shot, if (makesLeg) station to nextStation else null)
+                Result(SaveOutcome.SAVED, res.shot, if (makesLeg) station to legTo else null)
             }
         }
     }
@@ -70,13 +89,13 @@ class LiveShots(private val survey: SurveyFolder) {
      * shot's first packet, what arrived is kept (so nothing is lost), but without the shot
      * number, which comes in the second packet. The memory catch-up then sends the whole shot
      * again with its number; it is the same measurement (the same first packet: clock stamp
-     * and readings), so it is not stored a second time.
+     * and readings), so it is not stored a second time. Returns the copy kept, or null.
      */
-    private fun keptWithoutNumber(shots: List<Shot>, r: InstrumentReading): Boolean {
-        if (r.index == null) return false
+    private fun keptWithoutNumber(shots: List<Shot>, r: InstrumentReading): Shot? {
+        if (r.index == null) return null
         val first = r.raw.substringBefore(cavesurvey.core.instrument.Bric4Assembler.RAW_SEPARATOR)
-        if (first.isEmpty()) return false
-        return shots.any { s ->
+        if (first.isEmpty()) return null
+        return shots.firstOrNull { s ->
             s.index == null && s.source == r.source && !s.deleted &&
                 s.raw?.substringBefore(cavesurvey.core.instrument.Bric4Assembler.RAW_SEPARATOR) == first
         }

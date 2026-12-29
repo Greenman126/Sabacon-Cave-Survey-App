@@ -247,6 +247,9 @@ internal class StationNamer(private val maxLength: Int, private val allowed: (Ch
     }
 }
 
+/** A bearing in degrees with [decimals] places, from 0 up to but never "360.0". */
+internal fun bearing(value: Double, decimals: Int): String = cavesurvey.core.Decimals.bearing(value, decimals)
+
 /** [value] with [decimals] places, always with a dot, and never "-0.0". */
 fun fmt(value: Double, decimals: Int): String =
     cavesurvey.core.Decimals.fixed(value, decimals).let { if (it.startsWith("-") && it.trim('-', '0', '.').isEmpty()) it.substring(1) else it }

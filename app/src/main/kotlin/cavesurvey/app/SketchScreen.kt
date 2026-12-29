@@ -89,7 +89,6 @@ import cavesurvey.core.sketch.PointItem
 import cavesurvey.core.sketch.PointSymbol
 import cavesurvey.core.geom.Seg
 import cavesurvey.core.sketch.SketchItem
-import cavesurvey.core.sketch.SketchOp
 import cavesurvey.core.sketch.SketchRenderer
 import cavesurvey.core.sketch.DrawingScale
 import cavesurvey.core.sketch.SketchPlacement
@@ -854,7 +853,9 @@ private class Grab(val node: Int?) {
         fun shift(n: Node) = Node(n.p + d, n.c1?.let { it + d }, n.c2?.let { it + d }, n.anchors)
         fun shiftOne(list: List<Node>, i: Int) = list.mapIndexed { j, n ->
             when (j) {
-                i -> shift(n)
+                // A point's own first handle belongs to the previous point, so it stays put:
+                // only the handle next to the point moves with it.
+                i -> Node(n.p + d, n.c1, n.c2?.let { it + d }, n.anchors)
                 // The next point's first handle belongs to this point.
                 i + 1 -> n.c1?.let { c -> n.copy(c1 = c + d) } ?: n
                 else -> n

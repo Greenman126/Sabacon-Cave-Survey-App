@@ -85,6 +85,7 @@ object SurveySheet {
 
     private fun drawPage(p: Pdf.Page, data: ExportData, rows: List<Row>, page: Int, pages: Int, appVersion: String) {
         val info = data.info
+        val circle = if (info.angleUnit == "grads") 400.0 else 360.0
         val unit = Lengths.short(info.lengthUnit)
         val angle = if (info.angleUnit == "grads") "grad" else "deg"
 
@@ -187,7 +188,8 @@ object SurveySheet {
             if (leg.shotCount > 1) {
                 p.text(xDist + NUM_W / 2, slot + ROW - 5, "mean of ${leg.shotCount}", 6.0, colour = SOFT, align = Pdf.Align.CENTRE)
             }
-            reading(p, xAz, slot, fmt(leg.fore.azimuth, 1), leg.back?.let { fmt(it.azimuth, 1) })
+            reading(p, xAz, slot, cavesurvey.core.Decimals.bearing(leg.fore.azimuth, 1, circle),
+                leg.back?.let { cavesurvey.core.Decimals.bearing(it.azimuth, 1, circle) })
             reading(p, xInc, slot, signed(leg.fore.clino), leg.back?.let { signed(it.clino) })
         }
         if (rows.any { it.legBelow != null }) {
