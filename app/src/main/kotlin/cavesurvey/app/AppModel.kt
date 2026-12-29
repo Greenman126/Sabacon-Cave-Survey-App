@@ -365,6 +365,7 @@ class AppModel(
         val s = survey ?: return
         background {
             s.updateInfo(info)
+            checkSurvexFits(s)
             onMain { if (survey === s) revision++ }
         }
     }
@@ -396,6 +397,15 @@ class AppModel(
         revision++
         screen = Screen.Shots
         runSurvex(now = true)
+    }
+
+    /**
+     * Asks whether the Survex result on screen is for the shots as they are now, on the storage
+     * thread, before the screen hears of a change. The result remembers its last answer, so the
+     * screens and [runSurvex] get it at once instead of writing the whole survey out to compare.
+     */
+    private fun checkSurvexFits(s: SurveyFolder) {
+        survex?.let { r -> runCatching { r.isFor(s.info, s.shots) } }
     }
 
     private val survexTimer = Runnable { startSurvex() }
@@ -508,6 +518,7 @@ class AppModel(
         val s = survey ?: return
         background {
             val r = s.record(ShotKind.MANUAL, distance, azimuth, clino, from = from, to = to, comment = comment)
+            checkSurvexFits(s)
             onMain {
                 if (r is RecordResult.Pending) notice = "Not saved yet (${r.error.message}). It is kept on screen and retried."
                 revision++
@@ -523,7 +534,7 @@ class AppModel(
     val instrument: InstrumentController by lazy {
         InstrumentController(app,
             currentSurvey = { survey },
-            onRecorded = { r -> onMain { liveShot(r) } },
+            onRecorded = { r -> background { survey?.let(::checkSurvexFits); onMain { liveShot(r) } } },
             onNotice = { t -> onMain { notice = t } },
             offerSimulated = BuildConfig.DEBUG)
     }
@@ -541,7 +552,7 @@ class AppModel(
 
     /** The same change on several shots, such as new stations for every shot of a leg. */
     fun editAll(shotIds: List<Long>, changes: Map<String, String?>) = change { s ->
-        shotIds.map { s.edit(it, changes) }.firstOrNull { it != null }
+        s.editAll(shotIds.map { it to changes })
     }
     fun delete(shotId: Long) = change { it.delete(shotId) }
 
@@ -555,7 +566,7 @@ class AppModel(
         val a = shot.from!!.trim()
         val b = shot.to!!.trim()
         change { folder ->
-            var err: java.io.IOException? = null
+            val edits = ArrayList<Pair<Long, Map<String, String?>>>()
             for (s in folder.shots) {
                 if (s.deleted || !s.isLeg) continue
                 val sf = s.from!!.trim()
@@ -566,9 +577,10 @@ class AppModel(
                     else -> continue
                 }
                 if (Extend.parse(s.extend) == value && (value != null || s.extend == null)) continue
-                folder.edit(s.id, mapOf("extend" to value?.code))?.let { if (err == null) err = it }
+                edits += s.id to mapOf("extend" to value?.code)
             }
-            err
+            // One append and one sync for the whole leg.
+            folder.editAll(edits)
         }
     }
     fun restore(shotId: Long) = change { it.restore(shotId) }
@@ -578,6 +590,7 @@ class AppModel(
         val s = survey ?: return
         background {
             val err = s.setLrud(station, lrud)
+            checkSurvexFits(s)
             onMain {
                 if (err != null) notice = "Not saved yet (${err.message}). It is kept on screen and retried."
                 revision++
@@ -589,6 +602,7 @@ class AppModel(
         val s = survey ?: return
         background {
             val left = s.retryPending()
+            checkSurvexFits(s)
             onMain {
                 notice = if (left == 0) "Everything is saved." else "${plural(left, "change")} still not saved."
                 revision++
@@ -601,6 +615,7 @@ class AppModel(
         val s = survey ?: return
         background {
             val err = op(s)
+            checkSurvexFits(s)
             onMain {
                 if (err != null) notice = "Not saved yet (${err.message}). It is kept on screen and retried."
                 revision++

@@ -188,6 +188,7 @@ class SurveyFolder private constructor(
         dedupe = HashSet(r.dedupeKeys)
         pendingSize = pending.size
         reduced = r
+        svxGeneration++
     }
 
     /**
@@ -219,6 +220,19 @@ class SurveyFolder private constructor(
     fun edit(shotId: Long, changes: Map<String, String?>): IOException? {
         require(reduced.shots.any { it.id == shotId }) { "no shot $shotId" }
         return appendOrHold(LogEntry.Edit(nextSeq++, now(), shotId, changes))
+    }
+
+    /**
+     * Several edits at once, as one append with one sync: a BRIC4 leg names its two earlier
+     * shots, a renamed leg changes all its shots. If they can't be saved they are all held,
+     * and tried again in order.
+     */
+    @Synchronized
+    fun editAll(edits: List<Pair<Long, Map<String, String?>>>): IOException? {
+        if (edits.isEmpty()) return null
+        val ids = reduced.shots.mapTo(HashSet()) { it.id }
+        for ((id, _) in edits) require(id in ids) { "no shot $id" }
+        return appendOrHold(edits.map { (id, changes) -> LogEntry.Edit(nextSeq++, now(), id, changes) })
     }
 
     @Synchronized
@@ -286,21 +300,44 @@ class SurveyFolder private constructor(
         return pending.size
     }
 
-    @Synchronized
     fun updateInfo(newInfo: SurveyInfo) {
-        infoFile.write(newInfo)
-        // Hold what the file now says (the declination to the places it keeps), as a reopen would.
-        info = SurveyInfo.parse(newInfo.toText().toByteArray(Charsets.UTF_8)) ?: newInfo
+        synchronized(this) {
+            infoFile.write(newInfo)
+            // Hold what the file now says (the declination to the places it keeps), as a reopen would.
+            info = SurveyInfo.parse(newInfo.toText().toByteArray(Charsets.UTF_8)) ?: newInfo
+            svxGeneration++
+        }
         writeSvxQuietly()
     }
 
-    /** Writes survey.svx now. Failures never touch the log. */
-    @Synchronized
+    /** Counts changes, so a survey.svx built from older shots is never written over a newer one. */
+    @Volatile private var svxGeneration = 0L
+    private var svxWritten = -1L
+    private val svxLock = Any()
+
+    /**
+     * Writes survey.svx now. Failures never touch the log. The text is built and written
+     * outside the survey's lock, so a reading arriving meanwhile is saved (and acknowledged)
+     * at once rather than waiting for the whole file.
+     */
     fun writeSvx() {
-        cancelSvxTimer()
-        val text = SvxWriter.write(info, reduced.shots, appVersion)
-        // The .svx is worked out from shots.log, so it needs no backups of its own.
-        Durable.replace(File(folder, SVX), text.toByteArray(Charsets.UTF_8))
+        val gen: Long
+        val snapInfo: SurveyInfo
+        val snapShots: List<Shot>
+        synchronized(this) {
+            cancelSvxTimer()
+            gen = svxGeneration
+            snapInfo = info
+            snapShots = reduced.shots
+        }
+        synchronized(svxLock) {
+            // A newer copy is already on disk (another thread wrote after a later change).
+            if (gen < svxWritten) return
+            val text = SvxWriter.write(snapInfo, snapShots, appVersion)
+            // The .svx is worked out from shots.log, so it needs no backups of its own.
+            Durable.replace(File(folder, SVX), text.toByteArray(Charsets.UTF_8))
+            svxWritten = gen
+        }
     }
 
     private fun writeSvxQuietly() {
@@ -325,9 +362,8 @@ class SurveyFolder private constructor(
     }
 
     /** Writes survey.svx now if a change is waiting for it. Returns true if it wrote. */
-    @Synchronized
     fun flushSvx(): Boolean {
-        if (svxDirtySince == null) return false
+        synchronized(this) { if (svxDirtySince == null) return false }
         writeSvxQuietly()
         return true
     }
@@ -336,10 +372,15 @@ class SurveyFolder private constructor(
      * Rewrites survey.svx if it doesn't match shots.log, as when the app was stopped during
      * the pause before a rewrite. Reads only, unless the copy is out of date.
      */
-    @Synchronized
     fun refreshSvxIfStale(): Boolean {
-        if (pending.isNotEmpty()) return false
-        val want = SvxWriter.write(info, reduced.shots, appVersion)
+        val snapInfo: SurveyInfo
+        val snapShots: List<Shot>
+        synchronized(this) {
+            if (pending.isNotEmpty()) return false
+            snapInfo = info
+            snapShots = reduced.shots
+        }
+        val want = SvxWriter.write(snapInfo, snapShots, appVersion)
         val file = File(folder, SVX)
         val have = try { if (file.exists()) file.readText(Charsets.UTF_8) else null } catch (_: IOException) { null }
         if (have == want) return false
@@ -354,14 +395,16 @@ class SurveyFolder private constructor(
      */
     private fun asSaved(e: LogEntry): LogEntry = LogEntry.parse(e.body())
 
-    private fun appendOrHold(entry: LogEntry): IOException? {
-        val e = asSaved(entry)
-        // Entries must reach the log in order, so a new one waits behind any that failed.
+    private fun appendOrHold(entry: LogEntry): IOException? = appendOrHold(listOf(entry))
+
+    private fun appendOrHold(new: List<LogEntry>): IOException? {
+        val made = new.map(::asSaved)
+        // Entries must reach the log in order, so new ones wait behind any that failed.
         if (pending.isNotEmpty()) retryPending()
         val err: IOException? = if (pending.isEmpty()) {
-            try { log.append(e); entries += e; null } catch (ex: IOException) { pending += e; ex }
+            try { log.appendAll(made); entries += made; null } catch (ex: IOException) { pending += made; ex }
         } else {
-            pending += e
+            pending += made
             IOException("earlier entries are still waiting to be saved")
         }
         recompute()

@@ -246,8 +246,6 @@ class InstrumentController(
         if (autoConnect != null && f.address == autoConnect) connect(f)
     }
 
-    fun clearFound() { found = emptyList() }
-
     fun stopSearching() {
         main.removeCallbacks(stopSearch)
         scanCallback?.let { cb ->

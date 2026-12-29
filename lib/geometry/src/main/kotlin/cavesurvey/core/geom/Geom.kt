@@ -18,8 +18,8 @@ data class P2(val x: Double, val y: Double) {
     operator fun minus(o: P2): P2 = P2(x - o.x, y - o.y)
     operator fun times(k: Double): P2 = P2(x * k, y * k)
     fun dot(o: P2): Double = x * o.x + y * o.y
-    val length: Double get() = hypot(x, y)
-    fun distance(o: P2): Double = hypot(x - o.x, y - o.y)
+    val length: Double get() = lengthOf(x, y)
+    fun distance(o: P2): Double = lengthOf(x - o.x, y - o.y)
     fun normalized(): P2 { val l = length; return if (l > 0) P2(x / l, y / l) else this }
 
     companion object { val ZERO = P2(0.0, 0.0) }
@@ -70,15 +70,17 @@ class Path2(val segs: List<Seg>) {
 
     /** Bounds of every point and control point, or null for an empty path. */
     fun bounds(): Box? {
-        var b: Box? = null
-        fun add(p: P2) { b = b?.include(p) ?: Box(p.x, p.y, p.x, p.y) }
+        var l = Double.POSITIVE_INFINITY; var t = Double.POSITIVE_INFINITY
+        var r = Double.NEGATIVE_INFINITY; var b = Double.NEGATIVE_INFINITY
+        var any = false
+        fun add(p: P2) { any = true; if (p.x < l) l = p.x; if (p.x > r) r = p.x; if (p.y < t) t = p.y; if (p.y > b) b = p.y }
         for (s in segs) when (s) {
             is Seg.MoveTo -> add(s.p)
             is Seg.LineTo -> add(s.p)
             is Seg.CubicTo -> { add(s.c1); add(s.c2); add(s.p) }
             Seg.Close -> {}
         }
-        return b
+        return if (any) Box(l, t, r, b) else null
     }
 
     /** The path as polylines, curves flattened to within about [tolerance] metres. */
@@ -158,6 +160,7 @@ fun cubicAt(p0: P2, c1: P2, c2: P2, p3: P2, t: Double): P2 {
  * Hit tests call this for every item under a finger, so it avoids making lists.
  */
 fun Path2.distanceTo(p: P2, tolerance: Double = 0.002): Double {
+    // Squared distances while looking, one square root at the end.
     var best = Double.POSITIVE_INFINITY
     var count = 0
     var first = P2.ZERO
@@ -165,12 +168,12 @@ fun Path2.distanceTo(p: P2, tolerance: Double = 0.002): Double {
     var last = P2.ZERO
     var start = P2.ZERO
     fun add(q: P2) {
-        if (count == 0) first = q else best = min(best, segmentDistance(p, prev, q).first)
+        if (count == 0) first = q else best = min(best, segmentDistance2(p.x, p.y, prev.x, prev.y, q.x, q.y))
         prev = q
         count++
     }
     fun flush(closed: Boolean) {
-        if (closed && count >= 2) best = min(best, segmentDistance(p, prev, first).first)
+        if (closed && count >= 2) best = min(best, segmentDistance2(p.x, p.y, prev.x, prev.y, first.x, first.y))
         count = 0
     }
     for (s in segs) when (s) {
@@ -178,13 +181,34 @@ fun Path2.distanceTo(p: P2, tolerance: Double = 0.002): Double {
         is Seg.LineTo -> { if (count == 0) add(last); add(s.p); last = s.p }
         is Seg.CubicTo -> {
             if (count == 0) add(last)
-            val n = cubicSteps(last, s.c1, s.c2, s.p, tolerance)
-            for (i in 1..n) add(cubicAt(last, s.c1, s.c2, s.p, i.toDouble() / n))
+            // A curve stays inside the box round its four points, so one whose box is already
+            // too far away can't come any nearer: most curves of a long line stop here.
+            if (boxDistance2(p, last, s.c1, s.c2, s.p) < best) {
+                val n = cubicSteps(last, s.c1, s.c2, s.p, tolerance)
+                var x = last.x; var y = last.y
+                for (i in 1..n) {
+                    // The same sum as cubicAt, without making a point for every step.
+                    val t = i.toDouble() / n; val u = 1 - t
+                    val a = u * u * u; val b = 3 * u * u * t; val c = 3 * u * t * t; val d = t * t * t
+                    val nx = a * last.x + b * s.c1.x + c * s.c2.x + d * s.p.x
+                    val ny = a * last.y + b * s.c1.y + c * s.c2.y + d * s.p.y
+                    best = min(best, segmentDistance2(p.x, p.y, x, y, nx, ny))
+                    x = nx; y = ny
+                }
+            }
+            prev = s.p; count++
             last = s.p
         }
         Seg.Close -> { flush(true); last = start }
     }
-    return best
+    return sqrt(best)
+}
+
+/** The squared distance from [p] to the box round four points; 0 inside it. */
+private fun boxDistance2(p: P2, a: P2, b: P2, c: P2, d: P2): Double {
+    val dx = max(0.0, max(min(min(a.x, b.x), min(c.x, d.x)) - p.x, p.x - max(max(a.x, b.x), max(c.x, d.x))))
+    val dy = max(0.0, max(min(min(a.y, b.y), min(c.y, d.y)) - p.y, p.y - max(max(a.y, b.y), max(c.y, d.y))))
+    return dx * dx + dy * dy
 }
 
 private fun cubicSteps(p0: P2, c1: P2, c2: P2, p3: P2, tol: Double): Int {
@@ -225,7 +249,29 @@ class Measure(val points: List<P2>) {
     }
 }
 
+/**
+ * The length of (x, y). A square root is several times quicker than hypot, which told on hit
+ * tests and stroke work on a tablet; hypot is only needed where the squares leave the range a
+ * double holds exactly (lengths under about 1e-140 or over 1e150).
+ */
+private fun lengthOf(x: Double, y: Double): Double {
+    val squared = x * x + y * y
+    return if (squared > 1e-280 && squared < 1e300) sqrt(squared) else hypot(x, y)
+}
+
 fun angleOf(v: P2): Double = atan2(v.y, v.x)
+
+/**
+ * The squared distance from (px, py) to the segment (ax, ay)–(bx, by), with nothing made along
+ * the way, for loops that measure many segments. Its square root is [segmentDistance]'s first value.
+ */
+fun segmentDistance2(px: Double, py: Double, ax: Double, ay: Double, bx: Double, by: Double): Double {
+    val abx = bx - ax; val aby = by - ay
+    val l2 = abx * abx + aby * aby
+    val t = if (l2 <= 0) 0.0 else (((px - ax) * abx + (py - ay) * aby) / l2).coerceIn(0.0, 1.0)
+    val dx = ax + abx * t - px; val dy = ay + aby * t - py
+    return dx * dx + dy * dy
+}
 
 /** Shortest distance from [p] to the segment [a]–[b], and the clamped position along it (0..1). */
 fun segmentDistance(p: P2, a: P2, b: P2): Pair<Double, Double> {

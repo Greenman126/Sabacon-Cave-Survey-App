@@ -32,11 +32,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
@@ -116,16 +119,17 @@ enum class PlotView(val label: String) {
  */
 private class Drawing(
     val names: List<String>,
-    val stations: List<Offset>,
-    /** Pairs of points, one pair per line. */
-    val legs: List<Offset>,
-    val surface: List<Offset>,
-    val closers: List<Offset>,
-    val splays: List<Offset>,
+    /** Each station's x and y, one after the other. */
+    val stations: FloatArray,
+    /** Lines, four numbers each: x and y of both ends. */
+    val legs: FloatArray,
+    val surface: FloatArray,
+    val closers: FloatArray,
+    val splays: FloatArray,
     val bounds: Rect?,
     val origin: String?,
     /** Legs on the far side of a turning view, drawn fainter so the near side reads in front. */
-    val far: List<Offset> = emptyList(),
+    val far: FloatArray = FloatArray(0),
     /**
      * The plot fits itself to the screen again when this changes. A turning view keeps the
      * same key (and the same bounds) at every turn, so it turns in place instead of jumping.
@@ -133,9 +137,23 @@ private class Drawing(
     val fitKey: Any? = null,
     /** The turn this was drawn at, for the compass axes; null for the plan and extended profile. */
     val turn: Turn? = null,
-)
+) {
+    fun station(i: Int) = Offset(stations[2 * i], stations[2 * i + 1])
+}
+
+/** Collects points as plain numbers, the way the screen draws them, with nothing made per point. */
+private class PointNumbers {
+    private var numbers = FloatArray(256)
+    private var size = 0
+    fun add(x: Double, y: Double) {
+        if (size + 2 > numbers.size) numbers = numbers.copyOf(numbers.size * 2)
+        numbers[size++] = x.toFloat(); numbers[size++] = y.toFloat()
+    }
+    fun toArray(): FloatArray = numbers.copyOf(size)
+}
 
 private class PlotData(val layout: Layout, val profile: Profile) {
+    val names: List<String> = layout.stations.keys.toList()
     /** How far the survey reaches from its middle, for keeping turning views on screen. */
     val reach: Reach = Reach.of(layout)
     /** The bearing that sees the cave broadside. */
@@ -163,7 +181,8 @@ fun PlotScreen(
     val survey = model.survey ?: return
     // Keyed on the shots themselves, so typing an LRUD doesn't redraw the plot or move the view.
     val shots = remember(model.revision) { survey.shots }
-    val data = remember(shots, method) {
+    val many = shots.size >= MANY_SHOTS
+    val data = rememberWorkedOut<Result<PlotData>?>(many, null, shots, method) {
         runCatching {
             val layout = method.layout(survey.info, shots)
             PlotData(layout, ExtendedProfile.unfold(layout, shots))
@@ -173,12 +192,12 @@ fun PlotScreen(
     var showSplays by remember { mutableStateOf(true) }
     var showLabels by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf(initialStation) }
-    val plot = data.getOrNull()
+    val plot = data?.getOrNull()
     // Positions are in metres; lengths are shown in the survey's own unit.
     val unit = survey.info.lengthUnit
     // Passage sizes: as typed, or estimated from the splays.
     val typedLruds = remember(model.revision) { survey.typedLruds }
-    val sizes = remember(shots, typedLruds) { runCatching { ExportData(survey.info, shots, typedLruds) }.getOrNull() }
+    val sizes = rememberWorkedOut<ExportData?>(many, null, shots, typedLruds) { runCatching { ExportData(survey.info, shots, typedLruds) }.getOrNull() }
     // The projected profile's bearing: the projected sketch's if one is saved, else broadside to
     // the cave. Changing it here is only a look; it is not saved (the sketch has its own Facing).
     val savedFacing = remember(survey.folder) { runCatching { ProjectedFacing.load(survey.folder) }.getOrNull() }
@@ -260,8 +279,9 @@ fun PlotScreen(
             }
             HorizontalDivider(color = Field.line)
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                val failure = data.exceptionOrNull()
+                val failure = data?.exceptionOrNull()
                 when {
+                    data == null -> Message("Drawing the survey…")
                     failure != null -> Message("The plot could not be drawn (${failure.message}). Your shots are not affected.")
                     drawing == null || drawing.names.isEmpty() ->
                         Message("No shots to draw yet. Add a leg on the shot list and it shows here.")
@@ -340,10 +360,14 @@ private fun PlotCanvas(
     // Once the user pans or zooms, the view stays put when the notes or the keyboard change size.
     var userMoved by remember { mutableStateOf(false) }
     val density = LocalDensity.current.density
-    val measurer = rememberTextMeasurer()
+    // Room for the scale bar's, north arrow's and compass axes' lettering, measured every frame.
+    val measurer = rememberTextMeasurer(cacheSize = 32)
     val labelStyle = TextStyle(color = Field.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     val smallStyle = TextStyle(color = Field.muted, fontSize = 14.sp)
-    val labels = remember(drawing) { HashMap<String, TextLayoutResult>() }
+    val axisStyle = remember { smallStyle.copy(fontWeight = FontWeight.SemiBold) }
+    // Station names look the same in every view and at every turn, so each is measured once.
+    val labels = remember(density) { HashMap<String, TextLayoutResult>() }
+    val paint = remember { Paint() }
     val current by rememberUpdatedState(drawing)
     val select by rememberUpdatedState(onSelect)
     val turnBy by rememberUpdatedState(onTurn)
@@ -425,7 +449,7 @@ private fun PlotCanvas(
                             var best: String? = null
                             var bestDist = 36.dp.toPx()
                             for (i in d.names.indices) {
-                                val p = d.stations[i]
+                                val p = d.station(i)
                                 val dist = (Offset(pan.x + p.x * scale, pan.y - p.y * scale) - tap).getDistance()
                                 if (dist < bestDist) { bestDist = dist; best = d.names[i] }
                             }
@@ -439,23 +463,15 @@ private fun PlotCanvas(
                 translate(pan.x, pan.y)
                 scale(scale, -scale, pivot = Offset.Zero)
             }) {
-                if (showSplays && drawing.splays.isNotEmpty()) {
-                    drawPoints(drawing.splays, PointMode.Lines, Field.muted.copy(alpha = 0.6f),
-                        strokeWidth = 1.2f * px / scale, cap = StrokeCap.Round)
-                }
-                if (drawing.far.isNotEmpty()) {
-                    drawPoints(drawing.far, PointMode.Lines, Field.text.copy(alpha = 0.42f), strokeWidth = 2f * px / scale, cap = StrokeCap.Round)
-                }
-                drawPoints(drawing.legs, PointMode.Lines, Field.text, strokeWidth = 2.5f * px / scale, cap = StrokeCap.Round)
-                if (drawing.surface.isNotEmpty()) {
-                    drawPoints(drawing.surface, PointMode.Lines, Field.info, strokeWidth = 2.5f * px / scale, cap = StrokeCap.Round)
-                }
-                if (drawing.closers.isNotEmpty()) {
-                    val dash = 8f * px / scale
-                    drawPoints(drawing.closers, PointMode.Lines, Field.accent, strokeWidth = 2f * px / scale,
-                        cap = StrokeCap.Butt, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
-                }
-                drawPoints(drawing.stations, PointMode.Points, Field.accent, strokeWidth = 9f * px / scale, cap = StrokeCap.Round)
+                val round = StrokeCap.Round
+                if (showSplays) drawNumbers(PointMode.Lines, drawing.splays, Field.muted.copy(alpha = 0.6f), 1.2f * px / scale, round, paint)
+                drawNumbers(PointMode.Lines, drawing.far, Field.text.copy(alpha = 0.42f), 2f * px / scale, round, paint)
+                drawNumbers(PointMode.Lines, drawing.legs, Field.text, 2.5f * px / scale, round, paint)
+                drawNumbers(PointMode.Lines, drawing.surface, Field.info, 2.5f * px / scale, round, paint)
+                val dash = 8f * px / scale
+                drawNumbers(PointMode.Lines, drawing.closers, Field.accent, 2f * px / scale, StrokeCap.Butt, paint,
+                    PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
+                drawNumbers(PointMode.Points, drawing.stations, Field.accent, 9f * px / scale, round, paint)
             }
 
             fun toScreen(p: Offset) = Offset(pan.x + p.x * scale, pan.y - p.y * scale)
@@ -463,11 +479,11 @@ private fun PlotCanvas(
             // The start station gets a ring, the chosen one a bigger ring.
             drawing.origin?.let { o ->
                 val i = drawing.names.indexOf(o)
-                if (i >= 0) drawCircle(Field.good, 9f * px, toScreen(drawing.stations[i]), style = Stroke(2.5f * px))
+                if (i >= 0) drawCircle(Field.good, 9f * px, toScreen(drawing.station(i)), style = Stroke(2.5f * px))
             }
             selected?.let { sname ->
                 val i = drawing.names.indexOf(sname)
-                if (i >= 0) drawCircle(Field.accent, 16f * px, toScreen(drawing.stations[i]), style = Stroke(3f * px))
+                if (i >= 0) drawCircle(Field.accent, 16f * px, toScreen(drawing.station(i)), style = Stroke(3f * px))
             }
 
             if (showLabels) {
@@ -476,11 +492,10 @@ private fun PlotCanvas(
                 val placed = LabelSpace(64f * px)
                 var drawn = 0
                 val chosen = selected?.let { drawing.names.indexOf(it) } ?: -1
-                val order = if (chosen >= 0) sequenceOf(chosen) + drawing.names.indices.asSequence().filter { it != chosen }
-                    else drawing.names.indices.asSequence()
-                for (i in order) {
+                for (k in (if (chosen >= 0) -1 else 0) until drawing.names.size) {
+                    val i = if (k < 0) chosen else k
                     if (drawn >= 400) break
-                    val at = toScreen(drawing.stations[i])
+                    val at = toScreen(drawing.station(i))
                     if (at.x < -40 || at.y < -40 || at.x > canvasSize.width + 40 || at.y > canvasSize.height + 40) continue
                     val name = drawing.names[i]
                     val text = labels.getOrPut(name) { measurer.measure(name, labelStyle) }
@@ -494,7 +509,7 @@ private fun PlotCanvas(
 
             scaleBar(scale, px, unit, measurer.measure(barLabel(scale, px, unit), smallStyle))
             if (view == PlotView.PLAN) northArrow(px, measurer.measure("N", labelStyle))
-            drawing.turn?.let { turnGizmo(it, px, measurer, smallStyle.copy(fontWeight = FontWeight.SemiBold), Offset(size.width - 44f * px, 52f * px)) }
+            drawing.turn?.let { turnGizmo(it, px, measurer, axisStyle, Offset(size.width - 44f * px, 52f * px)) }
         }
 
         Box(Modifier.align(Alignment.BottomStart).padding(10.dp).padding(end = 64.dp).onSizeChanged {
@@ -622,18 +637,29 @@ private fun lrudText(v: Double): String = fmt(v, 2).trimEnd('0').trimEnd('.')
 /** Remembers where labels went, in buckets of screen, to find overlaps quickly. */
 private class LabelSpace(private val cell: Float) {
     private val buckets = HashMap<Long, MutableList<Rect>>()
-    private fun keys(r: Rect) = sequence {
+    private inline fun eachKey(r: Rect, use: (Long) -> Unit) {
         for (cx in floor(r.left / cell).toInt()..floor(r.right / cell).toInt())
             for (cy in floor(r.top / cell).toInt()..floor(r.bottom / cell).toInt())
-                yield((cx.toLong() shl 32) xor (cy.toLong() and 0xffffffffL))
+                use((cx.toLong() shl 32) xor (cy.toLong() and 0xffffffffL))
     }
 
     fun tryPlace(r: Rect): Boolean {
         val padded = r.inflate(2f)
-        if (keys(padded).any { k -> buckets[k]?.any { it.overlaps(padded) } == true }) return false
-        for (k in keys(r)) buckets.getOrPut(k) { ArrayList() } += r
+        eachKey(padded) { k -> buckets[k]?.let { near -> for (other in near) if (other.overlaps(padded)) return false } }
+        eachKey(r) { k -> buckets.getOrPut(k) { ArrayList() } += r }
         return true
     }
+}
+
+/** Draws [numbers] (x, y, x, y...) as points or as lines between pairs of points. */
+private fun DrawScope.drawNumbers(mode: PointMode, numbers: FloatArray, colour: Color, width: Float, cap: StrokeCap, paint: Paint,
+                                  effect: PathEffect? = null) {
+    if (numbers.isEmpty()) return
+    paint.color = colour
+    paint.strokeWidth = width
+    paint.strokeCap = cap
+    paint.pathEffect = effect
+    drawIntoCanvas { it.drawRawPoints(mode, numbers, paint) }
 }
 
 private fun summary(layout: Layout?, unit: String): String {
@@ -647,40 +673,28 @@ private fun summary(layout: Layout?, unit: String): String {
 }
 
 private fun planDrawing(l: Layout): Drawing {
-    val names = l.stations.keys.toList()
-    val stations = names.map { l.stations[it]!!.at.let { p -> Offset(p.x.toFloat(), p.y.toFloat()) } }
-    val legs = ArrayList<Offset>()
-    val surface = ArrayList<Offset>()
-    for (leg in l.legs) {
-        val target = if (leg.surface) surface else legs
-        target += Offset(leg.start.x.toFloat(), leg.start.y.toFloat())
-        target += Offset(leg.end.x.toFloat(), leg.end.y.toFloat())
-    }
-    val splays = ArrayList<Offset>()
-    for (s in l.splays) {
-        splays += Offset(s.start.x.toFloat(), s.start.y.toFloat())
-        splays += Offset(s.end.x.toFloat(), s.end.y.toFloat())
-    }
-    return Drawing(names, stations, legs, surface, emptyList(), splays, bounds(stations + splays), l.origin)
+    val stations = PointNumbers()
+    for (st in l.stations.values) stations.add(st.at.x, st.at.y)
+    val legs = PointNumbers()
+    val surface = PointNumbers()
+    for (leg in l.legs) with(if (leg.surface) surface else legs) { add(leg.start.x, leg.start.y); add(leg.end.x, leg.end.y) }
+    val splays = PointNumbers()
+    for (s in l.splays) { splays.add(s.start.x, s.start.y); splays.add(s.end.x, s.end.y) }
+    val at = stations.toArray(); val shots = splays.toArray()
+    return Drawing(l.stations.keys.toList(), at, legs.toArray(), surface.toArray(), FloatArray(0), shots, bounds(at, shots), l.origin)
 }
 
 private fun profileDrawing(d: PlotData): Drawing {
     val p = d.profile
-    val names = p.stations.keys.toList()
-    val stations = names.map { p.stations[it]!!.let { sz -> Offset(sz.s.toFloat(), sz.z.toFloat()) } }
-    val legs = ArrayList<Offset>()
-    val closers = ArrayList<Offset>()
-    for (leg in p.legs) {
-        val target = if (leg.closesLoop) closers else legs
-        target += Offset(leg.start.s.toFloat(), leg.start.z.toFloat())
-        target += Offset(leg.end.s.toFloat(), leg.end.z.toFloat())
-    }
-    val splays = ArrayList<Offset>()
-    for (s in p.splays) {
-        splays += Offset(s.start.s.toFloat(), s.start.z.toFloat())
-        splays += Offset(s.end.s.toFloat(), s.end.z.toFloat())
-    }
-    return Drawing(names, stations, legs, emptyList(), closers, splays, bounds(stations + splays + closers), d.layout.origin)
+    val stations = PointNumbers()
+    for (sz in p.stations.values) stations.add(sz.s, sz.z)
+    val legs = PointNumbers()
+    val closers = PointNumbers()
+    for (leg in p.legs) with(if (leg.closesLoop) closers else legs) { add(leg.start.s, leg.start.z); add(leg.end.s, leg.end.z) }
+    val splays = PointNumbers()
+    for (s in p.splays) { splays.add(s.start.s, s.start.z); splays.add(s.end.s, s.end.z) }
+    val at = stations.toArray(); val shots = splays.toArray(); val loops = closers.toArray()
+    return Drawing(p.stations.keys.toList(), at, legs.toArray(), FloatArray(0), loops, shots, bounds(at, shots, loops), d.layout.origin)
 }
 
 /**
@@ -692,40 +706,52 @@ private fun profileDrawing(d: PlotData): Drawing {
 private fun turnDrawing(d: PlotData, turn: Turn, view: PlotView): Drawing {
     val l = d.layout
     val r = d.reach
-    fun at(p: Xyz): Pair<Offset, Double> {
-        val s = turn.see(p - r.centre)
-        return Offset(s.x.toFloat(), s.y.toFloat()) to s.depth
+    val seen = DoubleArray(3)
+    /** Adds [p] as seen, and gives how far away it is. */
+    fun PointNumbers.see(p: Xyz): Double {
+        turn.see(p.x - r.centre.x, p.y - r.centre.y, p.z - r.centre.z, seen)
+        add(seen[0], seen[1])
+        return seen[2]
     }
-    val names = l.stations.keys.toList()
-    val stations = names.map { at(l.stations[it]!!.at).first }
+    val stations = PointNumbers()
+    for (st in l.stations.values) stations.see(st.at)
     val depthCue = turn.tilt.let { kotlin.math.abs(it) > 0.5 && kotlin.math.abs(it) < 89.5 } || view == PlotView.TURN
-    val legs = ArrayList<Offset>()
-    val far = ArrayList<Offset>()
-    val surface = ArrayList<Offset>()
+    val legs = PointNumbers()
+    val far = PointNumbers()
+    val surface = PointNumbers()
     for (leg in l.legs) {
-        val (a, da) = at(leg.start)
-        val (b, db) = at(leg.end)
+        fun depth(p: Xyz): Double { turn.see(p.x - r.centre.x, p.y - r.centre.y, p.z - r.centre.z, seen); return seen[2] }
         val target = when {
             leg.surface -> surface
-            depthCue && (da + db) / 2 > r.radius * 0.05 -> far
+            depthCue && (depth(leg.start) + depth(leg.end)) / 2 > r.radius * 0.05 -> far
             else -> legs
         }
-        target += a; target += b
+        target.see(leg.start); target.see(leg.end)
     }
-    val splays = ArrayList<Offset>()
-    for (s in l.splays) { splays += at(s.start).first; splays += at(s.end).first }
+    val splays = PointNumbers()
+    for (s in l.splays) { splays.see(s.start); splays.see(s.end) }
     val bounds = if (view == PlotView.PROJECTED) {
         Rect(-r.horizontal.toFloat(), -r.below.toFloat(), r.horizontal.toFloat(), r.above.toFloat())
     } else {
         Rect(-r.radius.toFloat(), -r.radius.toFloat(), r.radius.toFloat(), r.radius.toFloat())
     }
-    return Drawing(names, stations, legs, surface, emptyList(), splays, bounds, l.origin, far, fitKey = d to view, turn = turn)
+    return Drawing(d.names, stations.toArray(), legs.toArray(), surface.toArray(), FloatArray(0), splays.toArray(), bounds, l.origin,
+        far.toArray(), fitKey = d to view, turn = turn)
 }
 
-private fun bounds(points: List<Offset>): Rect? {
-    val good = points.filter { it.x.isFinite() && it.y.isFinite() }
-    if (good.isEmpty()) return null
-    return Rect(good.minOf { it.x }, good.minOf { it.y }, good.maxOf { it.x }, good.maxOf { it.y })
+/** The box round every finite point in [lists] of numbers (x, y, x, y...), or null when there are none. */
+private fun bounds(vararg lists: FloatArray): Rect? {
+    var left = Float.MAX_VALUE; var top = Float.MAX_VALUE
+    var right = -Float.MAX_VALUE; var bottom = -Float.MAX_VALUE
+    for (list in lists) for (i in list.indices step 2) {
+        val x = list[i]; val y = list[i + 1]
+        if (!x.isFinite() || !y.isFinite()) continue
+        if (x < left) left = x
+        if (x > right) right = x
+        if (y < top) top = y
+        if (y > bottom) bottom = y
+    }
+    return if (left > right) null else Rect(left, top, right, bottom)
 }
 
 /**

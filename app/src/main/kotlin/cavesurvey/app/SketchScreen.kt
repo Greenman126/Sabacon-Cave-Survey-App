@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.DrawStyle
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -104,6 +105,7 @@ import cavesurvey.core.sketch.LineEdit
 import cavesurvey.core.sketch.SymbolKind
 import cavesurvey.core.sketch.Toolbar
 import cavesurvey.core.survex.LoopClosure
+import java.util.IdentityHashMap
 import kotlin.math.max
 import kotlin.math.min
 
@@ -188,7 +190,7 @@ fun SketchScreen(model: AppModel, ui: SketchUi = remember { SketchUi(Toolbar.loa
 
     // Station positions: Survex's once it has run on these shots, the quick traverse until then.
     val survex = model.survex
-    val placed = remember(model.revision, survex, view, session.facing) {
+    val placed = rememberWorkedOut<Placed?>(survey.shots.size >= MANY_SHOTS, null, model.revision, survex, view, session.facing) {
         runCatching {
             val shots = survey.shots
             val current = survex != null && survex.isFor(survey.info, shots)
@@ -402,8 +404,14 @@ private fun Chip(label: String, on: Boolean, modifier: Modifier = Modifier, enab
 
 // --------------------------------------------------------------------------------- canvas
 
-/** Converts the renderer's marks into paths for the screen, in page centimetres. */
-private class ScreenMark(val path: Path?, val color: Color, val fill: Boolean, val width: Float, val dash: FloatArray?, val text: Mark.Text?)
+/** One of the renderer's marks ready for the screen, in page centimetres. */
+private class ScreenMark(val path: Path?, val color: Color, val style: DrawStyle, val text: Mark.Text?)
+
+/** An item's marks ready for the screen, and the box round them in page metres (null when nothing is drawn). */
+private class ScreenItem(val marks: List<ScreenMark>, val box: PageBox?, val hasText: Boolean) {
+    /** Whether any of it can show in [seen]; text can reach a little past its box, so it gets some room. */
+    fun shows(seen: PageBox): Boolean = box != null && box.intersects(seen)
+}
 
 private fun composePath(p: Path2, k: Float = CM): Path {
     val out = Path()
@@ -419,22 +427,39 @@ private fun composePath(p: Path2, k: Float = CM): Path {
 
 private fun toScreenMarks(marks: List<Mark>): List<ScreenMark> = marks.map { m ->
     when (m) {
-        is Mark.Fill -> ScreenMark(composePath(m.path), Color(m.color), true, 0f, null, null)
-        is Mark.Stroke -> ScreenMark(composePath(m.path), Color(m.color), false, (m.width * CM).toFloat(),
-            m.dash?.map { (it * CM).toFloat() }?.toFloatArray(), null)
-        is Mark.Text -> ScreenMark(null, Color(m.color), true, 0f, null, m)
+        is Mark.Fill -> ScreenMark(composePath(m.path), Color(m.color), Fill, null)
+        is Mark.Stroke -> ScreenMark(composePath(m.path), Color(m.color),
+            Stroke(width = max((m.width * CM).toFloat(), 0.01f), cap = StrokeCap.Round, join = StrokeJoin.Round,
+                pathEffect = m.dash?.takeIf { it.size >= 2 }?.let { d -> PathEffect.dashPathEffect(FloatArray(d.size) { (d[it] * CM).toFloat() }) }), null)
+        is Mark.Text -> ScreenMark(null, Color(m.color), Fill, m)
     }
+}
+
+private fun toScreenItem(marks: List<Mark>): ScreenItem {
+    var box: PageBox? = null
+    for (m in marks) {
+        // Turned text can stand up to its whole length above or below its middle.
+        val b = if (m is Mark.Text) (m.size * (m.text.length + 1)).let { r -> PageBox(m.at.x - r, m.at.y - r, m.at.x + r, m.at.y + r) }
+            else SketchSvg.markBounds(m)
+        if (b != null) box = box?.union(b) ?: b
+    }
+    return ScreenItem(toScreenMarks(marks), box, marks.any { it is Mark.Text })
 }
 
 /** Draws marks already in page centimetres; the caller has set the page transform. */
 private fun DrawScope.drawMarks(list: List<ScreenMark>, alpha: Float = 1f) {
     for (m in list) {
         val path = m.path ?: continue
-        val c = if (alpha < 1f) m.color.copy(alpha = m.color.alpha * alpha) else m.color
-        if (m.fill) drawPath(path, c, style = Fill)
-        else drawPath(path, c, style = Stroke(width = max(m.width, 0.01f), cap = StrokeCap.Round, join = StrokeJoin.Round,
-            pathEffect = m.dash?.let { d -> if (d.size >= 2) PathEffect.dashPathEffect(d) else null }))
+        drawPath(path, if (alpha < 1f) m.color.copy(alpha = m.color.alpha * alpha) else m.color, style = m.style)
     }
+}
+
+/** The centreline's points in page centimetres, made once per change rather than for every frame. */
+private class CentrelinePoints(c: SketchSvg.Centreline) {
+    private fun at(p: P2) = Offset(p.x.toFloat() * CM, p.y.toFloat() * CM)
+    val splays = c.splays.flatMap { listOf(at(it.first), at(it.second)) }
+    val legs = c.legs.flatMap { listOf(at(it.first), at(it.second)) }
+    val stations = c.stations.map { at(it.second) }
 }
 
 @Composable
@@ -450,10 +475,13 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
     var eraserAt by remember { mutableStateOf<Offset?>(null) }
     var dragged by remember { mutableStateOf<SketchItem?>(null) }
     val density = LocalDensity.current.density
-    val measurer = rememberTextMeasurer()
+    // Room for every station name on the screen, so they aren't measured again for every frame.
+    val measurer = rememberTextMeasurer(cacheSize = 400)
     val renderer = session.renderer
-    // Paths are made again when the drawing scale (and so the renderer) changes.
-    val cache = remember(session, renderer) { HashMap<SketchItem, List<ScreenMark>>() }
+    // Paths are made again when the drawing scale (and so the renderer) changes. Looked up by the
+    // item itself, not its contents: comparing every point of every item took most of a frame.
+    val cache = remember(session, renderer) { IdentityHashMap<SketchItem, ScreenItem>() }
+    val linePoints = remember(centreline) { centreline?.let { CentrelinePoints(it) } }
     val ratio = session.drawingRatio
     // The graph paper's finest square at the drawing scale: 2 ft at 20 ft to the inch.
     val square = SketchScale.paperSquare(ratio, lengthUnit)
@@ -463,13 +491,16 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
     // The other scraps, faint behind this one: walls only by default.
     val behind = remember(session.otherScraps, ui.behind) { session.otherScraps.values.flatMap { Scraps.behind(it, ui.behind) } }
 
-    fun marksOf(item: SketchItem) = cache.getOrPut(item) { toScreenMarks(renderer.render(item)) }
+    fun screenOf(item: SketchItem) = cache.getOrPut(item) { toScreenItem(renderer.render(item)) }
 
     fun fit() {
         if (size.width == 0) return
         var b: PageBox? = null
-        for (it in items) renderer.bounds(it)?.let { ib -> b = b?.union(ib) ?: ib }
-        for (it in behind) renderer.bounds(it)?.let { ib -> b = b?.union(ib) ?: ib }
+        for (list in listOf(items, behind)) for (item in list) {
+            // The box kept for drawing leaves room for turned text, which would fit the view too loosely.
+            val ib = screenOf(item).let { if (it.hasText) renderer.bounds(item) else it.box } ?: continue
+            b = b?.union(ib) ?: ib
+        }
         centreline?.legs?.forEach { (p, q) -> val lb = PageBox(p.x, p.y, p.x, p.y).include(q); b = b?.union(lb) ?: lb }
         val box = b ?: PageBox(-5.0, -5.0, 5.0, 5.0)
         val w = max(box.width, 4.0); val h = max(box.height, 4.0)
@@ -648,7 +679,15 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
         ) {
             val px = density
             // Drop cached paths for items that are gone, so the cache stays the size of the sketch.
-            if (cache.size > (items.size + behind.size) * 2 + 64) { val keep = (items + behind).toHashSet(); cache.keys.retainAll(keep) }
+            if (cache.size > (items.size + behind.size) * 2 + 64) {
+                val keep = IdentityHashMap<SketchItem, ScreenItem>()
+                for (list in listOf(items, behind)) for (item in list) cache[item]?.let { keep[item] = it }
+                cache.clear(); cache.putAll(keep)
+            }
+            // Only what reaches the screen is drawn, so a big sketch moves as smoothly as a small one when zoomed in.
+            val seen = PageBox((-pan.x / scale).toDouble(), (-pan.y / scale).toDouble(),
+                ((this.size.width - pan.x) / scale).toDouble(), ((this.size.height - pan.y) / scale).toDouble())
+            fun drawItem(item: SketchItem, alpha: Float = 1f) { screenOf(item).let { if (it.shows(seen)) drawMarks(it.marks, alpha) } }
             // The grid goes under everything, in the survey's own unit.
             drawGrid(SketchScale.grid(scale.toDouble(), square, 10.0 * px, 40.0 * px), scale, pan, px)
             withTransform({
@@ -657,28 +696,23 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
             }) {
                 val k = CM
                 val hair = px / scale * CM
-                if (centreline != null) {
-                    if (centreline.splays.isNotEmpty()) {
-                        drawPoints(centreline.splays.flatMap { listOf(Offset(it.first.x.toFloat() * k, it.first.y.toFloat() * k), Offset(it.second.x.toFloat() * k, it.second.y.toFloat() * k)) },
-                            PointMode.Lines, Field.muted.copy(alpha = 0.45f), strokeWidth = 1.2f * hair, cap = StrokeCap.Round)
-                    }
-                    drawPoints(centreline.legs.flatMap { listOf(Offset(it.first.x.toFloat() * k, it.first.y.toFloat() * k), Offset(it.second.x.toFloat() * k, it.second.y.toFloat() * k)) },
-                        PointMode.Lines, Field.accent.copy(alpha = 0.8f), strokeWidth = 2f * hair, cap = StrokeCap.Round)
-                    drawPoints(centreline.stations.map { Offset(it.second.x.toFloat() * k, it.second.y.toFloat() * k) },
-                        PointMode.Points, Field.accent, strokeWidth = 7f * hair, cap = StrokeCap.Round)
+                if (linePoints != null) {
+                    drawPoints(linePoints.splays, PointMode.Lines, Field.muted.copy(alpha = 0.45f), strokeWidth = 1.2f * hair, cap = StrokeCap.Round)
+                    drawPoints(linePoints.legs, PointMode.Lines, Field.accent.copy(alpha = 0.8f), strokeWidth = 2f * hair, cap = StrokeCap.Round)
+                    drawPoints(linePoints.stations, PointMode.Points, Field.accent, strokeWidth = 7f * hair, cap = StrokeCap.Round)
                 }
                 // The other scraps first, faint, so this scrap's lines stay clear on top.
-                for (item in behind) drawMarks(marksOf(item), alpha = BEHIND_ALPHA)
+                for (item in behind) drawItem(item, BEHIND_ALPHA)
                 val changed = pending?.of(session.scrap)?.changes?.associate { it.first.id to it.second }.orEmpty()
                 for (item in items) {
                     val draw = dragged?.takeIf { it.id == item.id } ?: changed[item.id] ?: item
-                    if (changed.containsKey(item.id)) drawMarks(marksOf(item), alpha = 0.3f)
+                    if (changed.containsKey(item.id)) drawItem(item, 0.3f)
                     val taken = erased[item.id]
                     if (taken != null) {
                         // Erasing: what was there, faint, and what will be left, as it will look.
-                        drawMarks(marksOf(item), alpha = 0.25f)
-                        for (piece in PointEraser.left(item, taken)) drawMarks(marksOf(piece))
-                    } else drawMarks(marksOf(draw))
+                        drawItem(item, 0.25f)
+                        for (piece in PointEraser.left(item, taken)) drawMarks(toScreenMarks(renderer.render(piece)))
+                    } else drawItem(draw)
                 }
                 // Erasing: every point the eraser can take, and in red the ones it has taken.
                 if (ui.mode == SketchMode.ERASE || eraserAt != null) drawErasePoints(items, erased, k, hair)
@@ -706,17 +740,23 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
                 }
             }
             // Text is drawn in screen space so it stays sharp; it is skipped when too small to read.
-            for ((item, faint) in behind.map { it to true } + items.map { it to false }) for (m in marksOf(item)) {
-                val t = m.text ?: continue
-                val px2 = (t.size * scale).toFloat()
-                if (px2 < 6f) continue
-                val colour = if (faint) m.color.copy(alpha = m.color.alpha * BEHIND_ALPHA) else m.color
-                val layout = measurer.measure(t.text, TextStyle(color = colour, fontSize = (px2 / density).sp, fontWeight = FontWeight.SemiBold))
-                val at = Offset(pan.x + t.at.x.toFloat() * scale, pan.y + t.at.y.toFloat() * scale)
-                rotate(t.angle.toFloat(), pivot = at) {
-                    drawText(layout, topLeft = Offset(at.x - layout.size.width / 2f, at.y - layout.size.height / 2f))
+            fun drawWords(item: SketchItem, faint: Boolean) {
+                val on = screenOf(item)
+                if (!on.hasText || !on.shows(seen)) return
+                for (m in on.marks) {
+                    val t = m.text ?: continue
+                    val px2 = (t.size * scale).toFloat()
+                    if (px2 < 6f) continue
+                    val colour = if (faint) m.color.copy(alpha = m.color.alpha * BEHIND_ALPHA) else m.color
+                    val layout = measurer.measure(t.text, TextStyle(color = colour, fontSize = (px2 / density).sp, fontWeight = FontWeight.SemiBold))
+                    val at = Offset(pan.x + t.at.x.toFloat() * scale, pan.y + t.at.y.toFloat() * scale)
+                    rotate(t.angle.toFloat(), pivot = at) {
+                        drawText(layout, topLeft = Offset(at.x - layout.size.width / 2f, at.y - layout.size.height / 2f))
+                    }
                 }
             }
+            for (item in behind) drawWords(item, faint = true)
+            for (item in items) drawWords(item, faint = false)
             if (centreline != null && scale > 12f) {
                 val style = TextStyle(color = Field.accent, fontSize = 13.sp)
                 var n = 0

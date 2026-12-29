@@ -1,6 +1,7 @@
 package cavesurvey.core.sketch
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -232,16 +233,22 @@ class SketchRenderer(
         if ((hi - lo) / spacing > 5000) return
         var y = floor(lo / spacing) * spacing + spacing / 2
         var row = 0
+        // The rows above and below each joint are worked out once per row, not once per brick
+        // (which made big bedrock areas slow to draw); the answers are the same.
+        var above = insideAt(turned, y)
         while (y + spacing < hi) {
             val mid = y + spacing / 2
+            val below = insideAt(turned, y + spacing)
             for ((x0, x1) in insideAt(turned, mid)) {
                 var x = ceil((x0 - (if (row % 2 == 1) brick / 2 else 0.0)) / brick) * brick + (if (row % 2 == 1) brick / 2 else 0.0)
                 while (x < x1) {
-                    val top = P2(x, y); val bottom = P2(x, y + spacing)
-                    if (inside(turned, top) && inside(turned, bottom)) { segs += Seg.MoveTo(back.map(top)); segs += Seg.LineTo(back.map(bottom)) }
+                    if (above.any { x >= it.first && x <= it.second } && below.any { x >= it.first && x <= it.second }) {
+                        segs += Seg.MoveTo(back.map(P2(x, y))); segs += Seg.LineTo(back.map(P2(x, y + spacing)))
+                    }
                     x += brick
                 }
             }
+            above = below
             y += spacing; row++
         }
     }
@@ -335,12 +342,54 @@ class SketchRenderer(
 
     /** Distance in metres from [p] to the item as drawn: its line, outline or point. */
     fun distance(item: SketchItem, p: P2): Double = when (item) {
-        is PointItem -> if (bounds(item)?.contains(p) == true) 0.0 else item.at.p.distance(p)
+        // Away from a symbol's covering box the answer is plain distance to its place, so only
+        // a tap right on a symbol draws it to find its exact bounds.
+        is PointItem -> if (pointCover(item)?.contains(p) == false) item.at.p.distance(p)
+            else if (bounds(item)?.contains(p) == true) 0.0 else item.at.p.distance(p)
         is LineItem -> nearest(nodesPath(item.nodes, item.closed), p)
         is AreaItem -> {
             val path = nodesPath(item.nodes, true)
             if (inside(path.flatten(0.01).map { it.points }, p)) 0.0 else nearest(path, p)
         }
+    }
+
+    /** Each point symbol's own bounds (shape and outline, in symbol units), worked out once. */
+    private val symbolBoxes = java.util.concurrent.ConcurrentHashMap<String, Array<Box?>>()
+
+    /**
+     * A box sure to hold everything [renderPoint] draws for [item] (it holds [bounds]), worked
+     * out without drawing; null for framed symbols, whose size depends on their text.
+     */
+    private fun pointCover(item: PointItem): Box? {
+        val sym = library.point(item.symbol)
+        if (sym?.frame != null) return null
+        val local = if (sym == null) Box(-6.0, -6.0, 6.0, 6.0) else symbolBoxes.getOrPut(item.symbol) {
+            arrayOf(listOfNotNull(sym.solid.takeIf { !it.isEmpty }?.bounds(), sym.outline.takeIf { !it.isEmpty }?.bounds())
+                .reduceOrNull { a, b -> a.union(b) })
+        }[0]
+        val at = item.at.p
+        val size = item.scale.coerceIn(0.05, 20.0)
+        val angle = if (sym == null || sym.orientable) item.angle else 0.0
+        val line = max(1e-4, item.ink.weight * inkUnit * 0.5)
+        var box: Box? = null
+        if (local != null) {
+            val place = Affine.translate(at.x, at.y).after(Affine.rotate(angle * PI / 180)).after(Affine.scale(inkUnit * size))
+            for (c in listOf(P2(local.left, local.top), P2(local.right, local.top), P2(local.left, local.bottom), P2(local.right, local.bottom))) {
+                val q = place.map(c)
+                box = box?.include(q) ?: Box(q.x, q.y, q.x, q.y)
+            }
+            // Half a line each side, and a little more for rounding in the turn.
+            box = box!!.inset(-(line / 2 + 1e-9 + 1e-9 * (abs(at.x) + abs(at.y))))
+        }
+        val text = item.text
+        if (!text.isNullOrBlank()) {
+            val h = labelSize * size
+            val lift = if (sym == null || sym.isEmpty) P2.ZERO else P2(0.0, -h * 1.1)
+            val t = at + lift
+            val tb = Box(t.x - h * text.length * 0.3, t.y - h / 2, t.x + h * text.length * 0.3, t.y + h / 2)
+            box = box?.union(tb) ?: tb
+        }
+        return box ?: Box(at.x, at.y, at.x, at.y)
     }
 
     /**

@@ -58,12 +58,19 @@ object Stations {
      * gives "entrance1").
      */
     fun nextName(name: String, shots: List<Shot>): String {
-        val used = shots.flatMap { listOfNotNull(it.from, it.to) }.toSet()
+        // Usually the first name tried is free, so the first few are looked for one by one; only
+        // then is every name gathered into a set, which takes most of the time on a big survey.
+        var tried = 0
+        val all by lazy(LazyThreadSafetyMode.NONE) {
+            HashSet<String>().apply { for (s in shots) { s.from?.let(::add); s.to?.let(::add) } }
+        }
+        fun used(candidate: String): Boolean =
+            if (++tried > 3) candidate in all else shots.any { candidate == it.from || candidate == it.to }
         val letters = LETTERS.find(name)
         if (letters != null) {
             val prefix = letters.groupValues[1]
             var suffix = nextLetters(letters.groupValues[2])
-            while (prefix + suffix in used) suffix = nextLetters(suffix)
+            while (used(prefix + suffix)) suffix = nextLetters(suffix)
             return prefix + suffix
         }
         val m = NUMBER.find(name)
@@ -74,11 +81,11 @@ object Stations {
             // and with no limit on its size, so a very long number can't overflow.
             var num = java.math.BigInteger(digits) + java.math.BigInteger.ONE
             fun named() = prefix + num.toString().padStart(digits.length, '0')
-            while (named() in used) num += java.math.BigInteger.ONE
+            while (used(named())) num += java.math.BigInteger.ONE
             return named()
         }
         var n = 1L
-        while (name + n in used) n++
+        while (used(name + n)) n++
         return name + n
     }
 

@@ -13,23 +13,79 @@ import kotlin.math.abs
  */
 internal object PdfDecimals {
     /** [value] with exactly [decimals] places, as `"%.${decimals}f".format(Locale.ROOT, value)`. */
-    fun fixed(value: Double, decimals: Int): String {
+    fun fixed(value: Double, decimals: Int): String =
+        StringBuilder(24).also { appendFixed(it, value, decimals) }.toString()
+
+    /** Adds [fixed]'s text to [sb], without making a string of its own: files hold millions of numbers. */
+    fun appendFixed(sb: StringBuilder, value: Double, decimals: Int) {
         require(decimals in 0..30) { "decimals out of range: $decimals" }
+        val k = steps(value, decimals)
+        if (k >= 0) appendSteps(sb, k, decimals, isNegative(value)) else sb.append(fixedFromDigits(value, decimals))
+    }
+
+    /**
+     * [value] with up to [decimals] places and no trailing zeros, and never "-0": the way the
+     * shot log and sketch files write numbers.
+     */
+    fun trimmed(value: Double, decimals: Int): String =
+        StringBuilder(24).also { appendTrimmed(it, value, decimals) }.toString()
+
+    /** Adds [trimmed]'s text to [sb], without making a string of its own. */
+    fun appendTrimmed(sb: StringBuilder, value: Double, decimals: Int) {
+        require(decimals in 0..30) { "decimals out of range: $decimals" }
+        var k = steps(value, decimals)
+        if (k > 0) {
+            var places = decimals
+            while (places > 0 && k % 10 == 0L) { k /= 10; places-- }
+            appendSteps(sb, k, places, isNegative(value))
+        } else if (k == 0L) {
+            sb.append('0')
+        } else {
+            var s = fixedFromDigits(value, decimals)
+            if ('.' in s) s = s.trimEnd('0').trimEnd('.')
+            sb.append(if (s == "-0") "0" else s)
+        }
+    }
+
+    /** Whether the text starts with a minus. -0.0 keeps its sign, as Formatter does. */
+    private fun isNegative(value: Double) = value < 0 || (value == 0.0 && 1.0 / value < 0)
+
+    private val POW10 = doubleArrayOf(1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9)
+
+    /**
+     * How many steps of 10^-[decimals] |[value]| rounds to, or -1 where plain arithmetic can't
+     * be sure to round as the digits do: a number too close to half way between two steps
+     * (0.125 to two places), too big, or not a number. The scaled value is within two units in
+     * its last place of the true one, so anything further than four from half way is certain.
+     */
+    private fun steps(value: Double, decimals: Int): Long {
+        if (decimals >= POW10.size) return -1
+        val scaled = abs(value) * POW10[decimals]
+        if (!(scaled < 1e15)) return -1
+        val whole = scaled.toLong()
+        val rest = scaled - whole
+        if (abs(rest - 0.5) <= 4 * Math.ulp(scaled)) return -1
+        return if (rest > 0.5) whole + 1 else whole
+    }
+
+    /** [k] / 10^[decimals] written with exactly [decimals] places. */
+    private fun appendSteps(sb: StringBuilder, k: Long, decimals: Int, negative: Boolean) {
+        if (negative) sb.append('-')
+        if (decimals == 0) { sb.append(k); return }
+        var unit = 1L
+        repeat(decimals) { unit *= 10 }
+        sb.append(k / unit).append('.')
+        var rest = k % unit
+        while (unit > 1) { unit /= 10; sb.append('0' + (rest / unit).toInt()); rest %= unit }
+    }
+
+    /** [fixed], worked out from the digits of `Double.toString`: right for every number, but slow. */
+    private fun fixedFromDigits(value: Double, decimals: Int): String {
         if (value.isNaN()) return "NaN"
         if (value.isInfinite()) return if (value > 0) "Infinity" else "-Infinity"
-        val negative = (1.0 / value) < 0 || value < 0   // keeps the sign of -0.0, as Formatter does
-        // Quick path for a value that is exactly a whole number of 10^-decimals (as most numbers
-        // the libraries write are, having been rounded already): its decimal digits are that
-        // whole number's, so no rounding is needed. Only where neighbouring multiples of
-        // 10^-decimals are far apart compared with the gap between doubles (the ulp check).
-        if (decimals < POW10.size && Math.ulp(abs(value)) * POW10[decimals] < 0.01) {
-            val p = POW10[decimals]
-            val k = Math.round(abs(value) * p)
-            if (k.toDouble() / p == abs(value)) return grid(k, decimals, negative)
-        }
         val (intPart, fracPart) = plain(java.lang.Double.toString(abs(value)))
         val sb = StringBuilder(intPart.length + decimals + 2)
-        if (negative) sb.append('-')
+        if (isNegative(value)) sb.append('-')
         if (fracPart.length <= decimals) {
             sb.append(intPart)
             if (decimals > 0) {
@@ -50,28 +106,6 @@ internal object PdfDecimals {
         val intLen = intPart.length
         sb.append(digits, 0, intLen)
         if (decimals > 0) sb.append('.').append(digits, intLen, decimals)
-        return sb.toString()
-    }
-
-    /**
-     * [value] with up to [decimals] places and no trailing zeros, and never "-0": the way the
-     * shot log and sketch files write numbers.
-     */
-    fun trimmed(value: Double, decimals: Int): String {
-        var s = fixed(value, decimals)
-        if ('.' in s) s = s.trimEnd('0').trimEnd('.')
-        return if (s == "-0") "0" else s
-    }
-
-    private val POW10 = doubleArrayOf(1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9)
-
-    /** [k] / 10^[decimals] written with exactly [decimals] places. */
-    private fun grid(k: Long, decimals: Int, negative: Boolean): String {
-        val digits = k.toString().padStart(decimals + 1, '0')
-        val sb = StringBuilder(digits.length + 2)
-        if (negative) sb.append('-')
-        sb.append(digits, 0, digits.length - decimals)
-        if (decimals > 0) sb.append('.').append(digits, digits.length - decimals, digits.length)
         return sb.toString()
     }
 

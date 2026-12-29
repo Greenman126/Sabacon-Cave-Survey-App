@@ -1,9 +1,11 @@
 package cavesurvey.core
 
+import java.time.Instant
 import java.util.Locale
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class DecimalsTest {
     private fun java(v: Double, d: Int) = String.format(Locale.ROOT, "%.${d}f", v)
@@ -39,6 +41,37 @@ class DecimalsTest {
         }
     }
 
+    /** The quick path stops just short of half way; either side of that line must still round as the digits do. */
+    @Test
+    fun sameAsStringFormatRoundHalfWay() {
+        val r = Random(7)
+        repeat(100_000) {
+            val d = r.nextInt(0, 9)
+            val steps = r.nextLong(0, if (it % 2 == 0) 10_000 else 100_000_000_000_000)
+            var v = (steps + 0.5) / Math.pow(10.0, d.toDouble())
+            repeat(r.nextInt(0, 9)) { v = if (steps % 2 == 0L) Math.nextUp(v) else Math.nextDown(v) }
+            assertEquals(java(v, d), Decimals.fixed(v, d), "value $v with $d places")
+        }
+    }
+
+    @Test
+    fun trimmedIsFixedWithoutItsLastZeros() {
+        val r = Random(8)
+        val sb = StringBuilder("x")
+        repeat(50_000) {
+            val d = r.nextInt(0, 12)
+            val v = if (it % 3 == 0) r.nextInt(-9_999, 9_999) / 100.0 else r.nextDouble(-1.0, 1.0) * Math.pow(10.0, r.nextInt(-8, 16).toDouble())
+            var want = java(v, d)
+            if ('.' in want) want = want.trimEnd('0').trimEnd('.')
+            if (want == "-0") want = "0"
+            assertEquals(want, Decimals.trimmed(v, d), "value $v with $d places")
+            sb.setLength(1)
+            Decimals.appendTrimmed(sb, v, d)
+            assertEquals("x$want", sb.toString())
+        }
+        for (v in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) assertEquals("$v", Decimals.trimmed(v, 3))
+    }
+
     @Test
     fun trimmedLikeTheShotLog() {
         assertEquals("4.312", Decimals.trimmed(4.312, 4))
@@ -53,12 +86,50 @@ class FastDoubleTest {
     fun sameAsToDoubleOrNull() {
         val fixed = listOf("", " ", "1", "-1", "+1", "1.", ".5", "1e5", "1E-5", "1e", "e5", "NaN", "-Infinity", "Infinity",
             "0x1p3", "1.0d", "1.0f", "1.0D", " 4.2 ", "4.2\\n", "1,5", "1..2", "--1", "0.000", "12.345", "1e400", "-0", "abc", "1 2")
-        for (s in fixed) kotlin.test.assertEquals(s.toDoubleOrNull(), s.fastDoubleOrNull(), "'$s'")
-        val r = kotlin.random.Random(5)
+        for (s in fixed) assertEquals(s.toDoubleOrNull(), s.fastDoubleOrNull(), "'$s'")
+        val r = Random(5)
         val chars = "0123456789.-+eExXpPdDfFaNIinfty \\t"
         repeat(100_000) {
             val s = (0 until r.nextInt(0, 9)).map { chars[r.nextInt(chars.length)] }.joinToString("")
-            kotlin.test.assertEquals(s.toDoubleOrNull(), s.fastDoubleOrNull(), "'$s'")
+            assertEquals(s.toDoubleOrNull(), s.fastDoubleOrNull(), "'$s'")
         }
+    }
+
+    @Test
+    fun readsANumberInsideALongerText() {
+        val r = Random(6)
+        repeat(50_000) {
+            val digits = (1..r.nextInt(1, 19)).map { '0' + r.nextInt(10) }.joinToString("")
+            val point = r.nextInt(0, digits.length + 1)
+            val s = (if (r.nextBoolean()) "-" else "") + digits.substring(0, point) + (if (r.nextInt(5) > 0) "." else "") + digits.substring(point)
+            assertEquals(s.toDouble(), Decimals.parse("9,$s;9", 2, 2 + s.length), "'$s'")
+        }
+        assertEquals(null, Decimals.parse("1,2", 1, 1))
+        assertEquals(null, Decimals.parse("1,2", 0, 3))
+    }
+}
+
+class LogTimeTest {
+    @Test
+    fun theQuickTimeReaderAgreesWithInstantParse() {
+        val r = Random(5)
+        repeat(20_000) {
+            val nanos = when (r.nextInt(4)) {
+                0 -> 0L
+                1 -> r.nextLong(0, 1000) * 1_000_000L
+                2 -> r.nextLong(0, 1_000_000) * 1000L
+                else -> r.nextLong(0, 1_000_000_000L)
+            }
+            val t = Instant.ofEpochSecond(r.nextLong(-62_000_000_000L, 250_000_000_000L), nanos)
+            val text = t.toString()
+            assertEquals(Instant.parse(text), LogEntry.parseTime(text), text)
+        }
+        for (odd in listOf("2026-12-21T10:00:00Z", "2024-02-29T23:59:59.999999999Z", "2026-12-21T10:00:00.1Z",
+            "+12026-12-21T10:00:00Z", "2026-12-21T10:00Z", "2026-12-21T10:00:00+01:00")) {
+            val want = runCatching { Instant.parse(odd) }
+            val got = runCatching { LogEntry.parseTime(odd) }
+            assertEquals(want.getOrNull(), got.getOrNull(), odd)
+        }
+        assertTrue(runCatching { LogEntry.parseTime("2026-02-30T10:00:00Z") }.isFailure)
     }
 }

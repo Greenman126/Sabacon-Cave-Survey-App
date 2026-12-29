@@ -68,4 +68,15 @@ class PdfTest {
             for (s in listOf("a", "ab", "ab洞", "ab洞°…")) { val w = f.width(s, 12.0); assertTrue(w > prev); prev = w }
         }
     }
+
+    /** This library's own copy of the number writer, against Java's. */
+    @Test
+    fun numbersAreRoundedAsJavaDoes() {
+        val r = Random(9)
+        repeat(50_000) {
+            val d = r.nextInt(0, 6)
+            val v = if (it % 2 == 0) r.nextDouble(-2000.0, 2000.0) else (r.nextInt(-90_000, 90_000) + 0.5) / Math.pow(10.0, d.toDouble())
+            assertEquals(String.format(java.util.Locale.ROOT, "%.${d}f", v), PdfDecimals.fixed(v, d), "$v to $d places")
+        }
+    }
 }

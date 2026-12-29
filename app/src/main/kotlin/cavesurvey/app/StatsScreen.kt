@@ -38,8 +38,11 @@ private val statsDate = DateTimeFormatter.ofPattern("d MMM yyyy")
 fun SurveyStatsScreen(model: AppModel) {
     val survey = model.survey ?: return
     val survex = model.survex
-    val stats = remember(model.revision, survex) { SurveyStats.of(survey.info, survey.shots, survex) }
-    SurveyStatsPage(stats, survexBusy = model.survexBusy, onBack = { model.closeStats() })
+    val stats = rememberWorkedOut<SurveyStats?>(survey.shots.size >= MANY_SHOTS, null, model.revision, survex) {
+        SurveyStats.of(survey.info, survey.shots, survex)
+    }
+    if (stats == null) StatsFrame("Statistics", survey.info.name, { model.closeStats() }) { Note("Adding up the survey…") }
+    else SurveyStatsPage(stats, survexBusy = model.survexBusy, onBack = { model.closeStats() })
 }
 
 /** Figures across every survey, from the survey list's Stats button. */

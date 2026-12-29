@@ -267,3 +267,129 @@ Left as they are, with the reason:
 - `SketchScreen.kt` and `PlotScreen.kt` are long composables, but they can only be built and
   tried on GitHub here; splitting them without a device to try them on risks more than it saves.
 - `PdfDecimals` copies `Decimals` on purpose, so the PDF library needs nothing else.
+
+## Phase 4: performance
+
+Method: the Phase 1 benchmarks, unchanged, run three times after the work; the table gives the
+median of the three against the median of the two baseline runs. Because the machine varies by up
+to 50%, a change stays only if it gives about 2 times or more in time or in memory, here or
+timed by itself. Every speed-up of code that writes a file was checked by writing all of them
+(Survex, Compass, Walls, CSV, sheet PDFs, stats, sketch SVG and PDF, a read-back and a relayout)
+with the Phase 3 code and with this code, and comparing the bytes: all identical.
+
+### What changed
+
+- **Reading while saving**: `survey.svx` is built and written outside the survey's lock, so
+  screens and the next reading no longer wait for it. Several edits made together
+  (`SurveyFolder.editAll`) are one append and one sync instead of one each; splay direction for
+  many legs, and naming a leg's earlier shots, use it.
+- **Is the Survex result still for these shots?** was worked out from the full text three times
+  per change. The answer for the same shots is now remembered.
+- **Station names**: the next name tries the first few candidates instead of building a set of
+  every name; the set is built only when those are taken.
+- **Reading a log**: times are read without the general date parser (which stays as the
+  fallback), and numbers without `toDouble` where they are plain decimals.
+- **Numbers to text**: `Decimals` rounds with whole numbers and appends into the text being
+  built. Within 4 units in the last place of a half it falls back to the exact digits, so the
+  text is the same as `String.format` gives (DecimalsTest checks this on random and half-way
+  numbers).
+- **Sketch files**: items are read by scanning and written by appending, with no splitting,
+  regular expressions or intermediate strings. Rounding an item to what the file holds is done
+  by arithmetic instead of writing and reading it back (SketchFuzzTest checks the two agree).
+- **Finding what was tapped**: distances are compared squared, a curve whose box is farther than
+  the best so far is skipped, and a symbol is only drawn to measure it when its box is near.
+- **Ties to legs**: a leg's length and direction are worked out once, not per point.
+- **PDF**: content is appended as bytes.
+- **Screens** (app): the shot list, the strip above it, the plot and the sketch work out rows,
+  backsights, next names and statistics once per change instead of once per redraw, and on
+  another thread for surveys over 800 shots. The sketch keeps each item's marks and box, and
+  skips items off the screen. The plot turns points in place into arrays and draws the lines in
+  one call; its labels are measured once.
+
+### Before and after
+
+ms and MB allocated per run. "≈" marks changes within the machine's noise.
+
+| Benchmark | Before | After | Time | MB before | MB after |
+|---|---|---|---|---|---|
+| open a 3000-leg survey | 51.0 | 34.0 | 1.5x | 92.6 | 55.8 |
+| replay the log | 2.3 | 2.2 | ≈ | 5.5 | 5.5 |
+| group shots into rows | 2.2 | 2.0 | ≈ | 1.1 | 1.1 |
+| find backsights | 8.0 | 7.5 | ≈ | 4.6 | 5.2 |
+| next station names x100 | 134.8 | 129.3 | ≈ | 299.6 | 14.1 |
+| simple traverse layout | 11.8 | 17.8 | ≈ | 7.3 | 7.3 |
+| extended profile | 6.2 | 5.8 | ≈ | 3.6 | 3.5 |
+| projected profile | 1.5 | 1.1 | ≈ | 2.1 | 1.7 |
+| Survex text | 35.0 | 22.3 | 1.6x | 47.8 | 23.5 |
+| export data with LRUD estimates | 19.7 | 19.6 | ≈ | 15.8 | 15.3 |
+| Compass export | 31.7 | 34.4 | ≈ | 33.8 | 27.8 |
+| Walls export | 46.5 | 31.8 | 1.5x | 47.4 | 28.6 |
+| CSV export | 42.7 | 24.6 | 1.7x | 53.8 | 32.0 |
+| survey sheet PDF | 117.8 | 69.4 | 1.7x | 227.6 | 124.1 |
+| stats (lineplot positions) | 27.4 | 30.4 | ≈ | 17.2 | 16.4 |
+| next station, worst case x100 | 160.3 | 118.1 | 1.4x | 380.2 | 94.8 |
+| shot list work per change | 8.1 | 9.3 | ≈ | 11.2 | 8.8 |
+| record 20 shots into the big survey | 55.1 | 58.4 | ≈ | 113.3 | 113.2 |
+| **longest wait to read the shots while saving** | 590.7 | 4.4 | 130x | | |
+| Survex cavern run (3000 legs) | 86.2 | 86.7 | ≈ | 24.6 | 13.6 |
+| **is the Survex result for these shots? x3** | 30.4 | 0.0 | gone | 64.3 | 0.0 |
+| stats with Survex positions | 21.0 | 12.3 | 1.7x | 31.0 | 10.3 |
+| render 4000 sketch items | 53.6 | 37.4 | 1.4x | 81.1 | 78.0 |
+| bounds of 4000 items | 50.8 | 41.1 | 1.2x | 105.4 | 85.1 |
+| 20 taps: nearest of 4000 (old way, for comparison) | 1255.6 | 397.6 | 3.2x | 755.4 | 78.2 |
+| 20 taps: SketchRenderer.nearest | 43.0 | 32.4 | 1.3x | 25.5 | 7.7 |
+| eraser, 20 touch points (isWithin) | 37.0 | 30.4 | 1.2x | 24.9 | 7.6 |
+| eraser, 20 moves (PointEraser.sweep) | 13.7 | 13.9 | ≈ | 0.5 | 0.9 |
+| render a 30 m bedrock area | 13.9 | 7.0 | 2.0x | 17.7 | 6.4 |
+| **normalize 4000 items** | 135.5 | 11.6 | 12x | 376.7 | 16.8 |
+| tie a 40-point stroke to 2000 legs | 7.8 | 7.5 | ≈ | 9.5 | 3.9 |
+| smooth a 600-point stroke | 1.2 | 1.3 | ≈ | 0.9 | 0.9 |
+| write sketch SVG snapshot (4000 items) | 332.9 | 189.9 | 1.8x | 656.4 | 197.4 |
+| **read sketch SVG (4000 items)** | 217.5 | 57.0 | 3.8x | 209.3 | 69.2 |
+| open a sketch with 4000 logged changes | 82.7 | 69.5 | 1.2x | 208.6 | 69.6 |
+| **relayout 1500 anchored items** | 246.7 | 15.1 | 16x | 573.8 | 39.2 |
+| **sketch PDF (4000 items, 1:500)** | 464.3 | 147.7 | 3.1x | 1030.5 | 159.6 |
+| back up the big survey to a card | 1.6 | 1.9 | ≈ | 3.3 | 3.3 |
+
+No line got slower beyond the noise. "Simple traverse layout" read 17.8, 9.8 and 18.9 ms in the
+three runs against 13.6 and 9.9 before; its code is unchanged.
+
+Parts timed by themselves, old and new in turn in the same process:
+
+| Part | Before | After |
+|---|---|---|
+| distance to 3,000 paths | 137.6 ms, 76.6 MB | 31.9 ms, 0 MB |
+| bounds of 3,000 paths | 4.0 ms, 11.4 MB | 1.3 ms, 0.1 MB |
+| read 21,000 log times | 18.5 ms | 4.1 ms |
+| 1 million lengths | 15.2 ms | 2.1 ms |
+
+Drawing one frame, from the app's own screen code run in Compose for desktop on this machine
+(500 legs, 3,000 sketch lines; median and worst of many, ms). It measures the work the screen
+code does, not a tablet's frame rate:
+
+| Screen | Before | After |
+|---|---|---|
+| turning the 3D plot | 21.7, worst 77.0 | 5.4, worst 7.5 |
+| moving the plan | 2.3, worst 4.3 | 2.1, worst 2.8 |
+| sketch, all of it in view | 6.9, worst 8.0 | 3.6, worst 4.8 |
+| sketch, zoomed in | 6.8, worst 7.6 | 2.1, worst 2.6 |
+
+### Tried and dropped
+
+- A bit set of used station numbers for the next name: quicker in the worst case only, by less
+  than 2 times, for a second code path. The candidates-then-set version replaced it.
+- Plain square roots for every length: lost accuracy for steps below 1e-150 and above 1e150
+  (GeomPropertyTest failed), so `lengthOf` uses `hypot` outside the safe range.
+- Rewriting `Backsights.checks` (7 ms) and `Stations.next`: nothing near 2 times to gain.
+- Snapshotting the sketch less often than every 50 changes: a longer log to replay after a crash
+  for a write that is no longer noticed.
+
+### Found on the way
+
+- `NaN` in a sketch item's tie to a leg (`t`, `offset`, `weight`) was still accepted after
+  Phase 3 and broke later saves the same way. It is refused now, with two more test cases.
+- `InstrumentController.clearFound`, listed as removed in Phase 3, was still there. It is gone.
+
+All 395 library tests pass. New: BatchAndSvxTest (edits made together, survey.svx always ends up
+the newest, a reading saved while it is being written), IsForCacheTest, the slow answers for
+next names, numbers, times and rounding of sketch items.

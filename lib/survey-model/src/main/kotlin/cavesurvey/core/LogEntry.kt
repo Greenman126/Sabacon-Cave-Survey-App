@@ -1,6 +1,8 @@
 package cavesurvey.core
 
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 
 /** How a reading was taken. Scan shots from the BRIC4 are always splays. */
 enum class ShotKind(val code: String) {
@@ -131,11 +133,40 @@ sealed class LogEntry {
     companion object {
         private val LRUD_KEYS = listOf("l", "r", "u", "d")
 
+        /**
+         * The log's time stamps, as Instant.toString writes them ("2026-12-21T10:00:00.5Z"),
+         * read without the general ISO parser, which took close to half the time of opening
+         * a big survey. Anything not in exactly that form goes to Instant.parse, so the answer
+         * is always what Instant.parse gives.
+         */
+        fun parseTime(t: String): Instant {
+            val n = t.length
+            if (n < 20 || n > 30 || t[4] != '-' || t[7] != '-' || t[10] != 'T' || t[13] != ':' ||
+                t[16] != ':' || t[n - 1] != 'Z') return Instant.parse(t)
+            fun num(from: Int, len: Int): Int {
+                var v = 0
+                for (i in from until from + len) { val c = t[i]; if (c !in '0'..'9') return -1; v = v * 10 + (c - '0') }
+                return v
+            }
+            val y = num(0, 4); val mo = num(5, 2); val da = num(8, 2)
+            val h = num(11, 2); val mi = num(14, 2); val se = num(17, 2)
+            var nanos = 0
+            if (n > 20) {
+                // ".", then 1 to 9 digits, then the Z.
+                val digits = n - 21
+                nanos = if (t[19] == '.' && digits in 1..9) num(20, digits) else -1
+                if (nanos >= 0) repeat(9 - digits) { nanos *= 10 }
+            }
+            // A 24:00 or a leap second is for the general parser too.
+            if (y < 0 || mo < 0 || da < 0 || h !in 0..23 || mi !in 0..59 || se !in 0..59 || nanos < 0) return Instant.parse(t)
+            return LocalDateTime.of(y, mo, da, h, mi, se, nanos).toInstant(ZoneOffset.UTC)
+        }
+
         fun parse(body: String): LogEntry {
             val tokens = body.split(' ')
             if (tokens.size < 3) throw FormatException("too few fields")
             val seq = tokens[0].toLongOrNull() ?: throw FormatException("bad sequence number")
-            val time = try { Instant.parse(tokens[1]) } catch (e: Exception) { throw FormatException("bad time") }
+            val time = try { parseTime(tokens[1]) } catch (e: Exception) { throw FormatException("bad time") }
             val f = LinkedHashMap<String, String>()
             for (t in tokens.drop(3)) {
                 val eq = t.indexOf('=')

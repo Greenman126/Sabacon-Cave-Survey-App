@@ -1,8 +1,7 @@
 package cavesurvey.core
 
-import cavesurvey.core.Shot
-import cavesurvey.core.ShotKind
 import java.time.Instant
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -54,5 +53,36 @@ class StationsTest {
     fun nextLegFromALetteredStation() {
         val shots = listOf(leg("A14", "A15"), leg("A15", "A15a"))
         assertEquals("A15a" to "A15b", Stations.next(shots))
+    }
+
+    private fun numberedLeg(id: Int, from: String, to: String) =
+        Shot(id.toLong(), Instant.EPOCH, ShotKind.SHOT, from, to, 5.0, 0.0, 0.0, null, null, null, null, emptySet(), null, false)
+
+    @Test
+    fun nextNameSkipsManyUsedNames() {
+        val shots = (1..50).map { numberedLeg(it, "$it", "${it + 1}") }
+        assertEquals("52", Stations.nextName("1", shots))
+        assertEquals("A2", Stations.nextName("A1", shots))
+    }
+
+    /** The rule as first written: gather every name, then count on until one is free. */
+    private fun slowNextName(name: String, shots: List<Shot>): String {
+        val used = shots.flatMap { listOfNotNull(it.from, it.to) }.toSet()
+        val (prefix, digits) = Regex("^(.*?)(\\d+)$").find(name)!!.destructured
+        return generateSequence(digits.toBigInteger() + 1.toBigInteger()) { it + 1.toBigInteger() }
+            .map { prefix + it.toString().padStart(digits.length, '0') }.first { it !in used }
+    }
+
+    @Test
+    fun nextNameIsTheSlowAnswer() {
+        val r = Random(3)
+        repeat(300) {
+            val prefix = listOf("", "A", "B1.", "x")[r.nextInt(4)]
+            val width = r.nextInt(1, 4)
+            fun name(v: Int) = prefix + if (r.nextInt(5) == 0) "$v" else "$v".padStart(width, '0')
+            val shots = (1..r.nextInt(1, 200)).map { numberedLeg(it, name(r.nextInt(0, 120)), name(r.nextInt(0, 120))) }
+            val start = name(r.nextInt(0, 120))
+            assertEquals(slowNextName(start, shots), Stations.nextName(start, shots), "from $start")
+        }
     }
 }

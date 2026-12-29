@@ -180,9 +180,19 @@ data class SurvexResult(
      * positions and messages still apply. The app version in the .svx header is ignored.
      */
     fun isFor(info: SurveyInfo, shots: List<Shot>): Boolean {
+        // The same shot list is asked about several times per change (the Survex strip, the
+        // stats, the plot); the survey hands out a new list for every change, so remembering
+        // the last list asked about by identity answers the repeats without rebuilding the text.
+        lastCheck?.let { if (it.info === info && it.shots === shots) return it.answer }
         val now = runCatching { SvxWriter.build(info, shots, legsOnly = legsOnly).text }.getOrNull() ?: return false
-        return dataOf(now) == dataOf(svxText)
+        // The legs-only text has no "Written by" line, so it can be compared as it is.
+        val answer = if (legsOnly) now == svxText else dataOf(now) == dataOf(svxText)
+        lastCheck = Checked(info, shots, answer)
+        return answer
     }
+
+    private class Checked(val info: SurveyInfo, val shots: List<Shot>, val answer: Boolean)
+    @Volatile private var lastCheck: Checked? = null
 
     private fun dataOf(svx: String) = svx.lineSequence().filterNot { it.startsWith("; Written by Cave Survey") }.joinToString("\n")
 

@@ -28,7 +28,10 @@ class SketchEdgeTest {
                 "kind=point id=1 sym=x w=2 ang=NaN pts=0,0",
                 "kind=point id=1 sym=x w=2 sc=Infinity pts=0,0",
                 "kind=point id=1 sym=x w=2 la=-Infinity pts=0,0",
-                "kind=area id=1 sym=water w=2 op=NaN pts=0,0;1,1;1,0")) {
+                "kind=area id=1 sym=water w=2 op=NaN pts=0,0;1,1;1,0",
+                // A point's ties to its legs too: these were still let through after the first fix.
+                "kind=point id=1 sym=x w=2 pts=0,0@4:NaN:0:1",
+                "kind=point id=1 sym=x w=2 pts=0,0@4:0:0:1|5:0:Infinity:1")) {
             try { ItemCodec.decode(bad); fail("read $bad") } catch (_: FormatException) {}
         }
     }

@@ -78,18 +78,14 @@ class ShotLog(val file: File) {
         return LogReadResult(entries, damaged, endsMidLine, lineNo)
     }
 
-    /**
-     * Appends one entry and syncs it to disk. When this returns, the entry survives a crash
-     * or power cut. If the file ends mid-line (a torn write), a line break is written first
-     * so the new entry starts on its own line.
-     */
-    fun append(entry: LogEntry) {
-        val line = LineCodec.seal(entry.body()) + "\n"
-        val prefix = if (needsLineBreak()) "\n" else ""
-        Durable.append(file, (prefix + line).toByteArray(Charsets.UTF_8))
-    }
+    /** Appends one entry and syncs it to disk, as [appendAll] does for several. */
+    fun append(entry: LogEntry) = appendAll(listOf(entry))
 
-    /** Appends several entries with one sync, for a survey being imported into a new folder. */
+    /**
+     * Appends entries in one write with one sync. When this returns, they survive a crash or
+     * power cut. If the file ends mid-line (a torn write), a line break is written first so
+     * the new entries start on their own line.
+     */
     fun appendAll(entries: List<LogEntry>) {
         if (entries.isEmpty()) return
         val sb = StringBuilder()

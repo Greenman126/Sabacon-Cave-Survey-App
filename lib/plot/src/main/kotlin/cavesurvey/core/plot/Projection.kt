@@ -27,13 +27,14 @@ data class Turn(val facing: Double, val tilt: Double) {
     private val st = sin(t)
     private val ct = cos(t)
 
-    fun see(p: Xyz): Seen {
-        val ahead = p.x * sf + p.y * cf // horizontal distance in the facing direction
-        return Seen(
-            x = p.x * cf - p.y * sf,
-            y = ahead * st + p.z * ct,
-            depth = ahead * ct - p.z * st,
-        )
+    fun see(p: Xyz): Seen = DoubleArray(3).let { see(p.x, p.y, p.z, it); Seen(it[0], it[1], it[2]) }
+
+    /** [see] for drawing thousands of points a frame: puts x, y and depth into [out] and makes nothing. */
+    fun see(x: Double, y: Double, z: Double, out: DoubleArray) {
+        val ahead = x * sf + y * cf // horizontal distance in the facing direction
+        out[0] = x * cf - y * sf
+        out[1] = ahead * st + z * ct
+        out[2] = ahead * ct - z * st
     }
 
     /** The compass bearing that points to the right of the screen. */

@@ -68,9 +68,9 @@ class LiveShots(private val survey: SurveyFolder) {
             is RecordResult.Pending -> Result(SaveOutcome.NOT_SAVED_YET, res.shot, notSavedReason = res.error.message)
             is RecordResult.Saved -> {
                 if (makesLeg) {
-                    // The earlier shots of the leg get its to-station too. Each edit is its own
-                    // line in shots.log; the readings are already safe either way.
-                    for (s in run) survey.edit(s.id, mapOf("to" to legTo))
+                    // The earlier shots of the leg get its to-station too, in one append with one
+                    // sync; the readings are already safe either way.
+                    survey.editAll(run.map { it.id to mapOf<String, String?>("to" to legTo) })
                 }
                 Result(SaveOutcome.SAVED, res.shot, if (makesLeg) station to legTo else null)
             }

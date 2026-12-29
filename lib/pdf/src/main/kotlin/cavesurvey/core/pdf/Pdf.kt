@@ -1,5 +1,6 @@
 package cavesurvey.core.pdf
 
+import cavesurvey.core.geom.P2
 import cavesurvey.core.geom.Path2
 import cavesurvey.core.geom.Seg
 import java.io.ByteArrayOutputStream
@@ -75,10 +76,12 @@ class Pdf(val width: Double = 612.0, val height: Double = 792.0) {
             if (stroke != null && dash != null && dash.isNotEmpty()) {
                 ops.append('[').append(dash.joinToString(" ") { n(it) }).append("] 0 d ")
             }
+            // Appended number by number: a sketch's paths are nearly all of a big PDF.
+            fun place(q: P2) { num(ops, q.x); ops.append(' '); num(ops, y(q.y)); ops.append(' ') }
             for (s in p.segs) when (s) {
-                is Seg.MoveTo -> ops.append("${n(s.p.x)} ${n(y(s.p.y))} m ")
-                is Seg.LineTo -> ops.append("${n(s.p.x)} ${n(y(s.p.y))} l ")
-                is Seg.CubicTo -> ops.append("${n(s.c1.x)} ${n(y(s.c1.y))} ${n(s.c2.x)} ${n(y(s.c2.y))} ${n(s.p.x)} ${n(y(s.p.y))} c ")
+                is Seg.MoveTo -> { place(s.p); ops.append("m ") }
+                is Seg.LineTo -> { place(s.p); ops.append("l ") }
+                is Seg.CubicTo -> { place(s.c1); place(s.c2); place(s.p); ops.append("c ") }
                 Seg.Close -> ops.append("h ")
             }
             ops.append(when { fill != null && stroke != null -> "B"; fill != null -> "f"; else -> "S" }).append(" Q\n")
@@ -146,7 +149,8 @@ class Pdf(val width: Double = 612.0, val height: Double = 792.0) {
         val out = ByteArrayOutputStream()
         val offsets = ArrayList<Int>()
         fun write(s: String) = out.write(s.toByteArray(Charsets.ISO_8859_1))
-        fun obj(body: String) { offsets += out.size(); write("${offsets.size} 0 obj\n$body\nendobj\n") }
+        fun obj(body: () -> Unit) { offsets += out.size(); write("${offsets.size} 0 obj\n"); body(); write("\nendobj\n") }
+        fun obj(body: String) = obj { write(body) }
         write("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n")
         val firstPage = 6
         obj("<< /Type /Catalog /Pages 2 0 R >>")
@@ -160,8 +164,8 @@ class Pdf(val width: Double = 612.0, val height: Double = 792.0) {
                 p.alphas.entries.joinToString(" ") { (k, a) -> "/$k << /Type /ExtGState /CA ${n(a)} /ca ${n(a)} >>" } + " >>"
             obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(p.width)} ${n(p.height)}] " +
                 "/Resources << /Font << /F1 3 0 R /F2 4 0 R >>$states >> /Contents ${firstPage + i * 2 + 1} 0 R >>")
-            val content = latin1(p.ops.toString())
-            obj("<< /Length ${content.size} >>\nstream\n${String(content, Charsets.ISO_8859_1)}\nendstream")
+            val content = latin1(p.ops)
+            obj { write("<< /Length ${content.size} >>\nstream\n"); out.write(content); write("\nendstream") }
         }
         val xref = out.size()
         write("xref\n0 ${offsets.size + 1}\n0000000000 65535 f \n")
@@ -173,8 +177,9 @@ class Pdf(val width: Double = 612.0, val height: Double = 792.0) {
     companion object {
         val BLACK = Colour(0.0, 0.0, 0.0)
 
-        fun n(v: Double): String = LineCodecFree.num(v)
-        private fun n4(v: Double): String = LineCodecFree.num(v, 4)
+        fun n(v: Double): String = PdfDecimals.trimmed(if (v.isFinite()) v else 0.0, 2)
+        private fun n4(v: Double): String = PdfDecimals.trimmed(if (v.isFinite()) v else 0.0, 4)
+        private fun num(sb: StringBuilder, v: Double) = PdfDecimals.appendTrimmed(sb, if (v.isFinite()) v else 0.0, 2)
 
         /** WinAnsi's few characters outside Latin-1, by the byte that stands for them. */
         private val WIN_ANSI = mapOf('€' to 0x80, '…' to 0x85, '‘' to 0x91, '’' to 0x92, '“' to 0x93, '”' to 0x94,
@@ -193,7 +198,7 @@ class Pdf(val width: Double = 612.0, val height: Double = 792.0) {
             }
         }
 
-        private fun latin1(s: String): ByteArray = ByteArray(s.length) { i -> s[i].code.coerceAtMost(255).toByte() }
+        private fun latin1(s: CharSequence): ByteArray = ByteArray(s.length) { i -> s[i].code.coerceAtMost(255).toByte() }
 
         // Adobe's metrics for the two standard fonts, characters 32 to 126, in 1/1000 em.
         private val HELVETICA = intArrayOf(278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
@@ -206,11 +211,5 @@ class Pdf(val width: Double = 612.0, val height: Double = 792.0) {
             667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611,
             333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611,
             611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584)
-    }
-}
-
-private object LineCodecFree {
-    fun num(v: Double, decimals: Int = 2): String {
-        return PdfDecimals.trimmed(if (v.isFinite()) v else 0.0, decimals)
     }
 }

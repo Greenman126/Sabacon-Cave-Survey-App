@@ -97,8 +97,11 @@ fun totalsLine(st: SurveyStats): String {
 fun SurvexStrip(model: AppModel, modifier: Modifier = Modifier) {
     val survey = model.survey ?: return
     val r = model.survex
+    // Quick here: AppModel has already asked it about these shots, off the screen's thread.
     val current = remember(model.revision, r) { r != null && r.isFor(survey.info, survey.shots) }
-    val stats = remember(model.revision, r) { SurveyStats.of(survey.info, survey.shots, r) }
+    val stats = rememberWorkedOut<SurveyStats?>(survey.shots.size >= MANY_SHOTS, null, model.revision, r) {
+        SurveyStats.of(survey.info, survey.shots, r)
+    }
     val line = survexLine(r, model.survexBusy, current, stats)
     var open by remember { mutableStateOf(false) }
     Column(
@@ -108,7 +111,7 @@ fun SurvexStrip(model: AppModel, modifier: Modifier = Modifier) {
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(totalsLine(stats), style = MaterialTheme.typography.titleMedium, color = Field.text, maxLines = 1,
+        Text(stats?.let { totalsLine(it) } ?: "Adding up…", style = MaterialTheme.typography.titleMedium, color = Field.text, maxLines = 1,
             overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(line.colour)

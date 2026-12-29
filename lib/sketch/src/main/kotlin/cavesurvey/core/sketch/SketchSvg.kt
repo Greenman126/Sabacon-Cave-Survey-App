@@ -56,8 +56,8 @@ object SketchSvg {
             sb.append("</g>\n")
         }
         for ((item, marks) in drawn) {
-            sb.append("""<g id="item-${item.id}" cs:item="${esc(ItemCodec.encode(item))}">""").append('\n')
-            for (m in marks) sb.append(markSvg(m)).append('\n')
+            sb.append("<g id=\"item-").append(item.id).append("\" ").append(ITEM_MARK).append(esc(ItemCodec.encode(item))).append("\">\n")
+            for (m in marks) { mark(sb, m); sb.append('\n') }
             sb.append("</g>\n")
         }
         sb.append("</svg>\n").append(END_MARK).append('\n')
@@ -72,9 +72,23 @@ object SketchSvg {
         val seq = attr("cs:seq")?.toLongOrNull() ?: throw FormatException("no cs:seq")
         val nextId = attr("cs:next-id")?.toLongOrNull() ?: throw FormatException("no cs:next-id")
         val view = attr("cs:view")?.let { SketchView.of(it) }
-        val items = Regex("\\bcs:item=\"([^\"]*)\"").findAll(text).map { ItemCodec.decode(unesc(it.groupValues[1])) }.toList()
+        val items = ArrayList<SketchItem>()
+        // The records are found by plain search: a regular expression over a file of several
+        // megabytes, nearly all of it drawn shapes, took as long as reading the records.
+        var at = text.indexOf(ITEM_MARK)
+        while (at >= 0) {
+            val from = at + ITEM_MARK.length
+            val end = text.indexOf('"', from)
+            if (end < 0) break
+            // Another program's attribute that only ends in our name isn't ours.
+            if (at == 0 || !isWordChar(text[at - 1])) items += ItemCodec.decode(unesc(text.substring(from, end)))
+            at = text.indexOf(ITEM_MARK, from)
+        }
         return Read(items, seq, max(nextId, (items.maxOfOrNull { it.id } ?: 0) + 1), view)
     }
+
+    private const val ITEM_MARK = "cs:item=\""
+    private fun isWordChar(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_'
 
     fun markBounds(m: Mark): Box? = when (m) {
         is Mark.Fill -> m.path.bounds()
@@ -82,29 +96,41 @@ object SketchSvg {
         is Mark.Text -> Box(m.at.x - m.size * m.text.length * 0.3, m.at.y - m.size / 2, m.at.x + m.size * m.text.length * 0.3, m.at.y + m.size / 2)
     }
 
-    private fun markSvg(m: Mark): String = when (m) {
-        is Mark.Fill -> """<path d="${d(m.path)}" fill="${hex(m.color)}"${opacity("fill", m.color)} stroke="none"/>"""
-        is Mark.Stroke -> buildString {
-            append("""<path d="${d(m.path)}" fill="none" stroke="${hex(m.color)}"${opacity("stroke", m.color)} stroke-width="${n(m.width)}" stroke-linecap="round" stroke-linejoin="round"""")
-            m.dash?.let { append(""" stroke-dasharray="${it.joinToString(" ") { v -> n(v) }}"""") }
-            append("/>")
-        }
-        is Mark.Text -> buildString {
-            append("""<text x="${n(m.at.x)}" y="${n(m.at.y)}" font-size="${n(m.size)}" font-family="sans-serif" text-anchor="middle" dominant-baseline="central" fill="${hex(m.color)}"${opacity("fill", m.color)}""")
-            if (m.angle != 0.0) append(""" transform="rotate(${n(m.angle)} ${n(m.at.x)} ${n(m.at.y)})"""")
-            append(">").append(esc(m.text)).append("</text>")
+    /** Adds one mark as an SVG element. Appended piece by piece: a big sketch is megabytes of these. */
+    private fun mark(sb: StringBuilder, m: Mark) {
+        when (m) {
+            is Mark.Fill -> {
+                path(sb.append("<path d=\""), m.path)
+                sb.append("\" fill=\"").append(hex(m.color)).append('"').append(opacity("fill", m.color)).append(" stroke=\"none\"/>")
+            }
+            is Mark.Stroke -> {
+                path(sb.append("<path d=\""), m.path)
+                sb.append("\" fill=\"none\" stroke=\"").append(hex(m.color)).append('"').append(opacity("stroke", m.color))
+                number(sb.append(" stroke-width=\""), m.width)
+                sb.append("\" stroke-linecap=\"round\" stroke-linejoin=\"round\"")
+                m.dash?.let { sb.append(it.joinToString(" ", " stroke-dasharray=\"", "\"") { v -> n(v) }) }
+                sb.append("/>")
+            }
+            is Mark.Text -> {
+                sb.append("""<text x="${n(m.at.x)}" y="${n(m.at.y)}" font-size="${n(m.size)}" font-family="sans-serif" text-anchor="middle" dominant-baseline="central" fill="${hex(m.color)}"${opacity("fill", m.color)}""")
+                if (m.angle != 0.0) sb.append(""" transform="rotate(${n(m.angle)} ${n(m.at.x)} ${n(m.at.y)})"""")
+                sb.append(">").append(esc(m.text)).append("</text>")
+            }
         }
     }
 
-    fun d(p: Path2): String = buildString {
-        for (s in p.segs) {
-            if (isNotEmpty()) append(' ')
+    /** [p] as an SVG path's `d`. */
+    fun d(p: Path2): String = StringBuilder().also { path(it, p) }.toString()
+
+    private fun path(sb: StringBuilder, p: Path2) {
+        fun place(q: P2) { number(sb, q.x); number(sb.append(' '), q.y) }
+        for ((i, s) in p.segs.withIndex()) {
+            if (i > 0) sb.append(' ')
             when (s) {
-                is Seg.MoveTo -> append("M").append(n(s.p.x)).append(' ').append(n(s.p.y))
-                is Seg.LineTo -> append("L").append(n(s.p.x)).append(' ').append(n(s.p.y))
-                is Seg.CubicTo -> append("C").append(n(s.c1.x)).append(' ').append(n(s.c1.y)).append(' ')
-                    .append(n(s.c2.x)).append(' ').append(n(s.c2.y)).append(' ').append(n(s.p.x)).append(' ').append(n(s.p.y))
-                Seg.Close -> append("Z")
+                is Seg.MoveTo -> { sb.append('M'); place(s.p) }
+                is Seg.LineTo -> { sb.append('L'); place(s.p) }
+                is Seg.CubicTo -> { sb.append('C'); place(s.c1); sb.append(' '); place(s.c2); sb.append(' '); place(s.p) }
+                Seg.Close -> sb.append('Z')
             }
         }
     }
@@ -124,6 +150,7 @@ object SketchSvg {
     }
 
     private fun n(v: Double) = ItemCodec.num(if (v.isFinite()) v else 0.0, 3)
+    private fun number(sb: StringBuilder, v: Double) = ItemCodec.appendNum(sb, if (v.isFinite()) v else 0.0, 3)
 
     /**
      * Escapes text for XML. Control characters XML doesn't allow at all (a pasted label can
@@ -134,5 +161,5 @@ object SketchSvg {
             else s.filter { it >= ' ' || it == '\t' || it == '\n' || it == '\r' }
         return clean.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
     }
-    fun unesc(s: String) = s.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&#39;", "'").replace("&amp;", "&")
+    fun unesc(s: String): String = if ('&' !in s) s else s.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&#39;", "'").replace("&amp;", "&")
 }

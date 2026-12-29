@@ -49,6 +49,7 @@ import cavesurvey.core.Shot
 import cavesurvey.core.ShotFlag
 import cavesurvey.core.ShotRow
 import cavesurvey.core.Stations
+import cavesurvey.core.SurveyInfo
 import cavesurvey.core.Extend
 import cavesurvey.core.plot.ExtendedProfile
 import cavesurvey.core.ShotExtend
@@ -64,12 +65,12 @@ fun ShotListScreen(model: AppModel) {
     // Read the revision so the screen redraws after every save.
     val shots = remember(model.revision) { survey.shots }
     val pending = remember(model.revision) { survey.pendingCount }
-    val next = remember(model.revision) { nextStations(shots) }
-    // Backsights get a quiet blue row; one more than 2° off its foresight gets a red row.
-    val backsights = remember(model.revision) { Backsights.checks(shots, survey.info) }
+    val many = shots.size >= MANY_SHOTS
+    val facts = rememberWorkedOut(many, ShotListFacts.NONE, model.revision) { ShotListFacts.of(survey.info, shots) }
+    val next = facts.next
     // Which way each leg runs on the extended profile, worked out the way the sketch does it.
     val survex = model.survex
-    val extends = remember(model.revision, survex) {
+    val extends = rememberWorkedOut(many, emptyMap<Long, ShotExtend>(), model.revision, survex) {
         runCatching {
             val layout = CavernLayout(survex).layout(survey.info, shots)
             ExtendedProfile.shotDirections(ExtendedProfile.unfold(layout, shots), shots)
@@ -92,12 +93,12 @@ fun ShotListScreen(model: AppModel) {
             IconTool(ShotListIcons.sketch, "Sketch", { model.openSketch() })
             IconTool(ShotListIcons.export, "Export", { exporting = true })
             if (wide) IconTool(ShotListIcons.stats, "Statistics", { model.openSurveyStats() })
-            SplayToggle(model.showSplays, shots.count { it.isSplay && !it.deleted }) { model.toggleSplays() }
+            SplayToggle(model.showSplays, facts.splays) { model.toggleSplays() }
         }
         // Upright Stats sits in the top bar, beside Details.
         val stats: @Composable () -> Unit = { IconTool(ShotListIcons.stats, "Statistics", { model.openSurveyStats() }) }
         Column(Modifier.fillMaxSize()) {
-            Header(survey.info.name, shots, pending, onBack = { model.closeSurvey() }, onDetails = { details = true },
+            Header(survey.info.name, facts, pending, onBack = { model.closeSurvey() }, onDetails = { details = true },
                 tools = if (wide) tools else stats, instrument = { InstrumentButton(model.instrument) })
             if (!wide) {
                 // Upright the toolbar gets its own row, with the next leg at its end.
@@ -124,7 +125,7 @@ fun ShotListScreen(model: AppModel) {
             }
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
-                    ShotTable(shots, model.showSplays, backsights, extends, onExtend, Modifier.weight(1f).fillMaxHeight(), wide = true, unit = unit, onRenameLeg = { renaming = it }) { editing = it }
+                    ShotTable(shots.isEmpty(), facts, model.showSplays, extends, onExtend, Modifier.weight(1f).fillMaxHeight(), wide = true, unit = unit, onRenameLeg = { renaming = it }) { editing = it }
                     Column(
                         Modifier.width(280.dp).fillMaxHeight().background(Field.panel)
                             .verticalScroll(rememberScrollState()).padding(12.dp),
@@ -135,7 +136,7 @@ fun ShotListScreen(model: AppModel) {
                     }
                 }
             } else {
-                ShotTable(shots, model.showSplays, backsights, extends, onExtend, Modifier.weight(1f).fillMaxWidth(), wide = false, unit = unit, onRenameLeg = { renaming = it }) { editing = it }
+                ShotTable(shots.isEmpty(), facts, model.showSplays, extends, onExtend, Modifier.weight(1f).fillMaxWidth(), wide = false, unit = unit, onRenameLeg = { renaming = it }) { editing = it }
                 Column(Modifier.fillMaxWidth().background(Field.panel).padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SurvexStrip(model)
@@ -171,12 +172,37 @@ fun ShotListScreen(model: AppModel) {
     }
 }
 
+/** What the shot list shows that takes a pass over every shot, worked out together once per change. */
+class ShotListFacts(
+    /** How many shots there are, deleted ones too: it goes up only when one is taken. */
+    val shots: Int,
+    /** The next leg's stations. */
+    val next: Pair<String, String>,
+    val rows: List<ShotRow>,
+    /** Backsights get a quiet blue row; one more than 2° off its foresight gets a red row. */
+    val backsights: Map<Long, Backsights.Check>,
+    /** Legs, each counted once: a BRIC4 leg is three shots between the same stations. */
+    val legs: Int,
+    val splays: Int,
+) {
+    companion object {
+        val NONE = ShotListFacts(0, "" to "", emptyList(), emptyMap(), 0, 0)
+
+        fun of(info: SurveyInfo, shots: List<Shot>): ShotListFacts {
+            val legs = HashSet<Set<String?>>()
+            var splays = 0
+            for (s in shots) if (!s.deleted) { if (s.isLeg) legs += setOf(s.from, s.to) else if (s.isSplay) splays++ }
+            return ShotListFacts(shots.size, nextStations(shots), ShotRow.of(shots), Backsights.checks(shots, info), legs.size, splays)
+        }
+    }
+}
+
 /**
  * The slim bar along the top: back, the survey's name and state, the toolbar when wide, and
  * the instrument button with its connected dot at the end.
  */
 @Composable
-private fun Header(name: String, shots: List<Shot>, pending: Int, onBack: () -> Unit, onDetails: () -> Unit,
+private fun Header(name: String, facts: ShotListFacts, pending: Int, onBack: () -> Unit, onDetails: () -> Unit,
                    tools: (@Composable () -> Unit)?, instrument: @Composable () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -189,11 +215,8 @@ private fun Header(name: String, shots: List<Shot>, pending: Int, onBack: () -> 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Dot(if (pending == 0) Field.good else Field.accent)
                 Spacer(Modifier.size(6.dp))
-                // A BRIC4 leg is three shots between the same stations; count it once.
-                val legs = shots.filter { it.isLeg && !it.deleted }.map { setOf(it.from, it.to) }.distinct().size
-                val splays = shots.count { it.isSplay && !it.deleted }
                 Text(
-                    (if (pending == 0) "All saved" else "$pending not saved") + " · ${plural(legs, "leg")} · ${plural(splays, "splay")}",
+                    (if (pending == 0) "All saved" else "$pending not saved") + " · ${plural(facts.legs, "leg")} · ${plural(facts.splays, "splay")}",
                     style = MaterialTheme.typography.bodySmall, color = Field.muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -242,18 +265,38 @@ private val EXTEND_WIDTH = 44.dp
 /** The numbers' height when a note follows on the line below. */
 private val NOTE_ROW = 24.dp
 
+/** One line of the table: a shot or a whole leg, a shot under an opened leg, or the opened leg's Rename button. */
+private sealed class TableLine(val key: Any) {
+    class Row(val row: ShotRow) : TableLine(row.key)
+    class InLeg(val shot: Shot) : TableLine(-shot.id)
+    class Rename(val leg: ShotRow.Leg) : TableLine("rename-${leg.key}")
+}
+
 @Composable
-private fun ShotTable(shots: List<Shot>, showSplays: Boolean, backsights: Map<Long, Backsights.Check>, extends: Map<Long, ShotExtend>,
+private fun ShotTable(noShots: Boolean, facts: ShotListFacts, showSplays: Boolean, extends: Map<Long, ShotExtend>,
                       onExtend: (Shot, Extend?) -> Unit, modifier: Modifier, wide: Boolean, unit: String,
                       onRenameLeg: (ShotRow.Leg) -> Unit, onTap: (Shot) -> Unit) {
     val state = rememberLazyListState()
+    val backsights = facts.backsights
     // A leg taken as several shots shows as one row; tap it to see the shots behind it.
     // Hidden splays are taken out after grouping, so the legs group just as they do with them shown.
-    val rows = remember(shots, showSplays) {
-        ShotRow.of(shots).filter { showSplays || !(it is ShotRow.Single && it.shot.isSplay) }
+    val rows = remember(facts, showSplays) {
+        if (showSplays) facts.rows else facts.rows.filterNot { it is ShotRow.Single && it.shot.isSplay }
     }
     var open by remember { mutableStateOf(setOf<Long>()) }
-    LaunchedEffect(shots.size, showSplays) { if (rows.isNotEmpty()) state.scrollToItem(rows.size - 1) }
+    val lines = remember(rows, open) {
+        val out = ArrayList<TableLine>(rows.size)
+        for (r in rows) {
+            out += TableLine.Row(r)
+            if (r is ShotRow.Leg && r.key in open) {
+                r.shots.mapTo(out) { TableLine.InLeg(it) }
+                out += TableLine.Rename(r)
+            }
+        }
+        out
+    }
+    // Go to the newest shot when one arrives; an edit or a delete leaves the list where it is.
+    LaunchedEffect(facts.shots, showSplays) { if (lines.isNotEmpty()) state.scrollToItem(lines.size - 1) }
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
             listOf("FROM", "TO", "DIST ${Lengths.short(unit)}", "AZI °", "INC °").forEachIndexed { i, h ->
@@ -265,32 +308,28 @@ private fun ShotTable(shots: List<Shot>, showSplays: Boolean, backsights: Map<Lo
             if (wide) Text("NOTE", Modifier.weight(NOTE_WEIGHT).padding(start = 20.dp),
                 style = MaterialTheme.typography.labelMedium, color = Field.muted)
         }
-        if (shots.isEmpty()) {
+        if (noShots) {
             Text("No shots yet. Tap the instrument button at the top right to connect, or tap the + button to type one in.", Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyLarge, color = Field.muted)
-        } else if (rows.isEmpty()) {
+        } else if (rows.isEmpty() && facts !== ShotListFacts.NONE) {
             Text("Only splays so far, and they are hidden. Tap the splay button at the top to show them.", Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyLarge, color = Field.muted)
         }
         LazyColumn(Modifier.fillMaxSize(), state = state) {
-            for (r in rows) when (r) {
-                is ShotRow.Single -> item(key = r.key) {
-                    ShotLine(r.shot, wide, backsights[r.shot.id]?.agrees, extend = extends[r.shot.id],
-                        onExtend = { e -> onExtend(r.shot, e) }) { onTap(r.shot) }
-                }
-                is ShotRow.Leg -> {
-                    val expanded = r.key in open
-                    item(key = r.key) {
-                        LegLine(r, wide, unit, expanded, Backsights.agree(r.shots.mapNotNull { backsights[it.id] }),
-                            extends[r.shots.first().id], { e -> onExtend(r.shots.first(), e) }) { open = if (expanded) open - r.key else open + r.key }
-                    }
-                    if (expanded) {
-                        items(r.shots, key = { -it.id }) { s -> ShotLine(s, wide, backsights[s.id]?.agrees, inLeg = true) { onTap(s) } }
-                        item(key = "rename-${r.key}") {
-                            Row(Modifier.fillMaxWidth().background(Field.panel).padding(start = 28.dp, end = 16.dp, top = 2.dp, bottom = 6.dp)) {
-                                BigButton("Rename leg", { onRenameLeg(r) })
-                            }
+            items(lines, key = { it.key }, contentType = { line -> if (line is TableLine.Row) line.row::class else line::class }) { line ->
+                when (line) {
+                    is TableLine.Row -> when (val r = line.row) {
+                        is ShotRow.Single -> ShotLine(r.shot, wide, backsights[r.shot.id]?.agrees, extend = extends[r.shot.id],
+                            onExtend = { e -> onExtend(r.shot, e) }) { onTap(r.shot) }
+                        is ShotRow.Leg -> {
+                            val expanded = r.key in open
+                            LegLine(r, wide, unit, expanded, Backsights.agree(r.shots.mapNotNull { backsights[it.id] }),
+                                extends[r.shots.first().id], { e -> onExtend(r.shots.first(), e) }) { open = if (expanded) open - r.key else open + r.key }
                         }
+                    }
+                    is TableLine.InLeg -> ShotLine(line.shot, wide, backsights[line.shot.id]?.agrees, inLeg = true) { onTap(line.shot) }
+                    is TableLine.Rename -> Row(Modifier.fillMaxWidth().background(Field.panel).padding(start = 28.dp, end = 16.dp, top = 2.dp, bottom = 6.dp)) {
+                        BigButton("Rename leg", { onRenameLeg(line.leg) })
                     }
                 }
             }

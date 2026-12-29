@@ -43,6 +43,20 @@ class SketchFuzzTest {
         }
     }
 
+    /** The arithmetic normalize gives exactly what writing and reading back the text gives. */
+    @Test
+    fun normalizeMatchesWritingAndReadingBack() {
+        val edges = listOf(0.0, -0.0, 0.0005, -0.0005, 0.0004999, 1e-9, 2.5e-4, 0.1234565, 12345.6785, -9999.9995, 1e6 + 0.0005)
+        repeat(20_000) {
+            var it0 = item(r.nextLong(1, Long.MAX_VALUE / 2))
+            if (r.nextInt(4) == 0 && it0 is PointItem) {
+                it0 = it0.copy(angle = edges.random(r), scale = listOf(1.0, 1.0004, 0.9996, 2.0005).random(r),
+                    at = it0.at.copy(p = P2(edges.random(r), edges.random(r))))
+            }
+            assertEquals(ItemCodec.decode(ItemCodec.encode(it0)), ItemCodec.normalize(it0))
+        }
+    }
+
     @Test
     fun damagedItemLinesAreRefusedCleanly() {
         val good = ItemCodec.encode(item(5))

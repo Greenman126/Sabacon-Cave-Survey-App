@@ -5,9 +5,10 @@ import cavesurvey.core.plot.Profile
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.sqrt
 import cavesurvey.core.geom.P2
 import cavesurvey.core.geom.angleOf
-import cavesurvey.core.geom.segmentDistance
+import cavesurvey.core.geom.segmentDistance2
 
 /**
  * A leg on the sketch page: its permanent shot id and its two ends, in page metres.
@@ -17,10 +18,11 @@ import cavesurvey.core.geom.segmentDistance
  * on it flips over sideways and the roof stays above the floor.
  */
 data class LegFrame(val shot: Long, val a: P2, val b: P2, val mirrored: Boolean = false) {
-    val length: Double get() = a.distance(b)
-    val dir: P2 get() = (b - a).normalized()
+    // Worked out once: relayout and every new stroke place thousands of points on these.
+    val length: Double = a.distance(b)
+    val dir: P2 = (b - a).normalized()
     /** Unit normal: the side a positive offset is on. */
-    val normal: P2 get() = dir.let { if (mirrored) P2(it.y, -it.x) else P2(-it.y, it.x) }
+    val normal: P2 = dir.let { if (mirrored) P2(it.y, -it.x) else P2(-it.y, it.x) }
     val angleDeg: Double get() = (if (mirrored) angleOf(a - b) else angleOf(b - a)) * 180 / PI
 }
 
@@ -42,7 +44,7 @@ class LegFrames(val frames: List<LegFrame>) {
         // found in one pass rather than by sorting every leg for every point.
         val near = ArrayList<Pair<LegFrame, Double>>(4)
         for (f in frames) {
-            val d = segmentDistance(p, f.a, f.b).first
+            val d = sqrt(segmentDistance2(p.x, p.y, f.a.x, f.a.y, f.b.x, f.b.y))
             if (near.size == 3 && d >= near[2].second) continue
             var i = near.size
             while (i > 0 && near[i - 1].second > d) i--
@@ -59,9 +61,9 @@ class LegFrames(val frames: List<LegFrame>) {
             LegAnchor(f.shot, t, v.dot(f.normal), raw[i] / sum)
         }.let { list ->
             // Round the weights the way the file does, keeping their sum at 1.
-            val rounded = list.map { it.copy(weight = ItemCodec.num(it.weight, 3).toDouble()) }
+            val rounded = list.map { it.copy(weight = ItemCodec.round(it.weight, 3)) }
             val fix = 1.0 - rounded.sumOf { it.weight }
-            rounded.mapIndexed { i, a -> if (i == 0) a.copy(weight = ItemCodec.num(a.weight + fix, 3).toDouble()) else a }
+            rounded.mapIndexed { i, a -> if (i == 0) a.copy(weight = ItemCodec.round(a.weight + fix, 3)) else a }
         }
     }
 

@@ -81,7 +81,6 @@ object SketchPdf {
         return pdf.bytes("${info.name} sketches", "Cave Survey $appVersion")
     }
 
-    /** Draws [d] onto [p] with page metres mapped to points by [t] (which scales by [ptPerM]). */
     /**
      * Draws [d] onto [p] with page metres mapped to points by [t] (which scales by [ptPerM]).
      * With [area] (a sheet, in page metres) only what reaches it is drawn: the rest would be

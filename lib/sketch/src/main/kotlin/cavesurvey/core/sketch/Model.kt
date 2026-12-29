@@ -1,6 +1,7 @@
 package cavesurvey.core.sketch
 
 import cavesurvey.core.FormatException
+import cavesurvey.core.Decimals
 import cavesurvey.core.fastDoubleOrNull
 import cavesurvey.core.LineCodec
 import kotlin.math.abs
@@ -135,42 +136,52 @@ fun nodesPath(nodes: List<Node>, closed: Boolean): Path2 {
  * joined by `|`. Points are joined by `;`.
  */
 object ItemCodec {
-    fun encode(item: SketchItem): String {
-        val sb = StringBuilder()
-        fun put(k: String, v: String) { if (sb.isNotEmpty()) sb.append(' '); sb.append(k).append('=').append(LineCodec.encodeValue(v)) }
-        put("kind", item.kind.word)
-        put("id", item.id.toString())
-        put("sym", item.symbol)
-        put("w", num(item.ink.weight, 3))
-        if (item.ink.opacity != 1.0) put("op", num(item.ink.opacity, 3))
-        item.ink.color?.let { put("col", LineCodec.hex((it and 0xffffff).toLong(), 6)) }
-        if (item.review) put("review", "1")
+    fun encode(item: SketchItem): String = StringBuilder(64 + 24 * item.nodeCount).also { encode(item, it) }.toString()
+
+    /** Adds the item's text to [sb]. */
+    fun encode(item: SketchItem, sb: StringBuilder) {
+        fun key(k: String): StringBuilder = sb.append(' ').append(k).append('=')
+        fun number(k: String, v: Double, decimals: Int) { appendNum(key(k), v, decimals) }
+        sb.append("kind=").append(item.kind.word)
+        key("id").append(item.id)
+        key("sym").append(LineCodec.encodeValue(item.symbol))
+        number("w", item.ink.weight, 3)
+        if (item.ink.opacity != 1.0) number("op", item.ink.opacity, 3)
+        item.ink.color?.let { key("col").append(LineCodec.hex((it and 0xffffff).toLong(), 6)) }
+        if (item.review) key("review").append('1')
         when (item) {
             is LineItem -> {
-                if (item.reversed) put("rev", "1")
-                if (item.closed) put("closed", "1")
-                item.peak?.let { put("peak", num(it, 3)) }
-                put("pts", nodes(item.nodes))
+                if (item.reversed) key("rev").append('1')
+                if (item.closed) key("closed").append('1')
+                item.peak?.let { number("peak", it, 3) }
+                appendNodes(key("pts"), item.nodes)
             }
-            is AreaItem -> put("pts", nodes(item.nodes))
+            is AreaItem -> appendNodes(key("pts"), item.nodes)
             is PointItem -> {
-                if (item.angle != 0.0) put("ang", num(item.angle, 2))
-                if (item.scale != 1.0) put("sc", num(item.scale, 3))
-                item.text?.let { put("txt", it) }
-                item.legAngle?.let { put("la", num(it, 3)) }
-                put("pts", nodes(listOf(item.at)))
+                if (item.angle != 0.0) number("ang", item.angle, 2)
+                if (item.scale != 1.0) number("sc", item.scale, 3)
+                item.text?.let { key("txt").append(LineCodec.encodeValue(it)) }
+                item.legAngle?.let { number("la", it, 3) }
+                appendNodes(key("pts"), listOf(item.at))
             }
         }
-        return sb.toString()
     }
+
+    private val SketchItem.nodeCount: Int
+        get() = when (this) { is LineItem -> nodes.size; is AreaItem -> nodes.size; is PointItem -> 1 }
 
     fun decode(text: String): SketchItem {
         val m = HashMap<String, String>()
-        for (w in text.trim().split(' ')) {
-            if (w.isEmpty()) continue
-            val eq = w.indexOf('=')
-            if (eq <= 0) throw FormatException("bad word $w")
-            m[w.substring(0, eq)] = LineCodec.decodeValue(w.substring(eq + 1))
+        val t = text.trim()
+        var from = 0
+        while (from < t.length) {
+            val end = t.find(' ', from, t.length)
+            if (end > from) {
+                val eq = t.find('=', from, end)
+                if (eq == from || eq == end) throw FormatException("bad word ${t.substring(from, end)}")
+                m[t.substring(from, eq)] = LineCodec.decodeValue(t.substring(eq + 1, end))
+            }
+            from = end + 1
         }
         fun need(k: String) = m[k] ?: throw FormatException("missing $k")
         fun dbl(k: String) = need(k).fastDoubleOrNull()?.takeIf { it.isFinite() } ?: throw FormatException("bad $k")
@@ -196,48 +207,136 @@ object ItemCodec {
         }
     }
 
-    fun normalize(item: SketchItem): SketchItem = decode(encode(item))
-
-    private fun nodes(list: List<Node>): String = list.joinToString(";") { n ->
-        buildString {
-            append(num(n.p.x, 3)).append(',').append(num(n.p.y, 3))
-            if (n.c1 != null && n.c2 != null) {
-                append(',').append(num(n.c1.x, 3)).append(',').append(num(n.c1.y, 3))
-                append(',').append(num(n.c2.x, 3)).append(',').append(num(n.c2.y, 3))
+    /**
+     * The item exactly as writing it and reading it back gives it: numbers rounded to the
+     * places the files keep. Done with arithmetic, not by building and parsing the text, since
+     * every commit and every relayout does it to every item it touches. The two agree exactly:
+     * a number printed to d places and read back is the nearest double to k / 10^d, which is
+     * what the division gives (SketchFuzzTest checks it on random items).
+     */
+    fun normalize(item: SketchItem): SketchItem {
+        fun r3(v: Double) = round(v, 3)
+        fun node(n: Node): Node {
+            val curve = n.c1 != null && n.c2 != null
+            return Node(P2(r3(n.p.x), r3(n.p.y)),
+                if (curve) P2(r3(n.c1!!.x), r3(n.c1.y)) else null,
+                if (curve) P2(r3(n.c2!!.x), r3(n.c2.y)) else null,
+                if (n.anchors.isEmpty()) emptyList() else n.anchors.map { a ->
+                    LegAnchor(a.shot, round(a.t, 5), r3(a.offset), r3(a.weight))
+                })
+        }
+        val ink = Ink(
+            weight = r3(item.ink.weight),
+            opacity = if (item.ink.opacity != 1.0) r3(item.ink.opacity) else 1.0,
+            color = item.ink.color?.let { (it and 0xffffff) or (0xff shl 24) },
+        )
+        val sym = text(item.symbol)
+        return when (item) {
+            is LineItem -> {
+                if (item.nodes.size < 2) throw FormatException("line with ${item.nodes.size} points")
+                LineItem(item.id, sym, ink, item.nodes.map(::node), item.reversed, item.closed, item.peak?.let(::r3), item.review)
             }
-            if (n.anchors.isNotEmpty()) {
-                append('@')
-                append(n.anchors.joinToString("|") { a -> "${a.shot}:${num(a.t, 5)}:${num(a.offset, 3)}:${num(a.weight, 3)}" })
+            is AreaItem -> {
+                if (item.nodes.size < 3) throw FormatException("area with ${item.nodes.size} points")
+                AreaItem(item.id, sym, ink, item.nodes.map(::node), item.review)
             }
+            is PointItem -> PointItem(item.id, sym, ink, node(item.at),
+                if (item.angle != 0.0) round(item.angle, 2) else 0.0,
+                if (item.scale != 1.0) r3(item.scale) else 1.0,
+                item.text?.let(::text), item.review, item.legAngle?.let(::r3))
         }
     }
 
-    private fun parseNodes(s: String): List<Node> = s.split(';').filter { it.isNotEmpty() }.map { part ->
-        val at = part.indexOf('@')
-        val xy = (if (at >= 0) part.substring(0, at) else part).split(',').map {
-            it.fastDoubleOrNull()?.takeIf { v -> v.isFinite() } ?: throw FormatException("bad number $it")
-        }
-        val anchors = if (at < 0) emptyList() else part.substring(at + 1).split('|').filter { it.isNotEmpty() }.map { a ->
-            val f = a.split(':')
-            if (f.size != 4) throw FormatException("bad anchor $a")
-            LegAnchor(f[0].toLongOrNull() ?: throw FormatException("bad anchor $a"),
-                f[1].fastDoubleOrNull() ?: throw FormatException("bad anchor $a"),
-                f[2].fastDoubleOrNull() ?: throw FormatException("bad anchor $a"),
-                f[3].fastDoubleOrNull() ?: throw FormatException("bad anchor $a"))
-        }
-        when (xy.size) {
-            2 -> Node(P2(xy[0], xy[1]), anchors = anchors)
-            6 -> Node(P2(xy[0], xy[1]), P2(xy[2], xy[3]), P2(xy[4], xy[5]), anchors)
-            else -> throw FormatException("bad point $part")
-        }
-    }
+    /** A word as writing and reading it back gives it. */
+    private fun text(v: String) = LineCodec.decodeValue(LineCodec.encodeValue(v))
 
-    fun num(v: Double, decimals: Int): String {
-        if (!v.isFinite()) throw FormatException("not a number")
-        // Round once, here (to the nearest, halves to even), so decode(encode(x)) is stable.
-        var f = 1.0
-        repeat(decimals) { f *= 10 }
+    private val POW10 = DoubleArray(10) { var f = 1.0; repeat(it) { f *= 10 }; f }
+
+    /**
+     * [v] rounded to [decimals] places (to the nearest, halves to even) as the files keep it:
+     * what reading [num]'s text back gives.
+     */
+    fun round(v: Double, decimals: Int): Double {
+        val f = POW10[decimals]
         val r = round(v * f) / f
-        return LineCodec.num(if (abs(r) < 0.5 / f) 0.0 else r, decimals)
+        if (!r.isFinite()) throw FormatException("not a number")
+        return if (abs(r) < 0.5 / f) 0.0 else r
     }
+
+    private fun appendNodes(sb: StringBuilder, list: List<Node>) {
+        fun place(p: P2) { appendNum(sb, p.x, 3); sb.append(','); appendNum(sb, p.y, 3) }
+        for ((i, n) in list.withIndex()) {
+            if (i > 0) sb.append(';')
+            place(n.p)
+            if (n.c1 != null && n.c2 != null) { sb.append(','); place(n.c1); sb.append(','); place(n.c2) }
+            for ((j, a) in n.anchors.withIndex()) {
+                sb.append(if (j == 0) '@' else '|').append(a.shot)
+                sb.append(':'); appendNum(sb, a.t, 5)
+                sb.append(':'); appendNum(sb, a.offset, 3)
+                sb.append(':'); appendNum(sb, a.weight, 3)
+            }
+        }
+    }
+
+    /** Where [c] is in this text from [from], or [to] if it isn't there before [to]. */
+    private fun String.find(c: Char, from: Int, to: Int): Int {
+        var i = from
+        while (i < to && this[i] != c) i++
+        return i
+    }
+
+    /** Runs [part] on each piece of this text between [from] and [to] cut at [c]; empty pieces are skipped. */
+    private inline fun String.pieces(c: Char, from: Int, to: Int, part: (Int, Int) -> Unit) {
+        var i = from
+        while (i < to) {
+            val end = find(c, i, to)
+            if (end > i) part(i, end)
+            i = end + 1
+        }
+    }
+
+    private fun number(s: String, from: Int, to: Int): Double =
+        Decimals.parse(s, from, to)?.takeIf { it.isFinite() } ?: throw FormatException("bad number ${s.substring(from, to)}")
+
+    // Reads straight from the text: cutting every number out first made opening a big sketch slow.
+    private fun parseNodes(s: String): List<Node> {
+        val nodes = ArrayList<Node>()
+        val xy = DoubleArray(6)
+        s.pieces(';', 0, s.length) { from, to ->
+            val at = s.find('@', from, to)
+            var count = 0
+            var i = from
+            while (i <= at) {
+                val end = s.find(',', i, at)
+                if (count == 6) throw FormatException("bad point ${s.substring(from, to)}")
+                xy[count++] = number(s, i, end)
+                i = end + 1
+            }
+            var anchors: List<LegAnchor> = emptyList()
+            if (at < to) {
+                val list = ArrayList<LegAnchor>(3)
+                s.pieces('|', at + 1, to) { a, b -> list += parseAnchor(s, a, b) }
+                if (list.isNotEmpty()) anchors = list
+            }
+            nodes += when (count) {
+                2 -> Node(P2(xy[0], xy[1]), anchors = anchors)
+                6 -> Node(P2(xy[0], xy[1]), P2(xy[2], xy[3]), P2(xy[4], xy[5]), anchors)
+                else -> throw FormatException("bad point ${s.substring(from, to)}")
+            }
+        }
+        return nodes
+    }
+
+    private fun parseAnchor(s: String, from: Int, to: Int): LegAnchor {
+        val c1 = s.find(':', from, to); val c2 = s.find(':', c1 + 1, to); val c3 = s.find(':', c2 + 1, to)
+        val shot = s.substring(from, c1).toLongOrNull()
+        if (shot == null || c3 >= to || s.find(':', c3 + 1, to) < to) throw FormatException("bad anchor ${s.substring(from, to)}")
+        return LegAnchor(shot, number(s, c1 + 1, c2), number(s, c2 + 1, c3), number(s, c3 + 1, to))
+    }
+
+    /** [v] as the files write it. Rounded once, by [round], so decode(encode(x)) is stable. */
+    fun num(v: Double, decimals: Int): String = Decimals.trimmed(round(v, decimals), decimals)
+
+    /** Adds [num]'s text to [sb]. */
+    fun appendNum(sb: StringBuilder, v: Double, decimals: Int) = Decimals.appendTrimmed(sb, round(v, decimals), decimals)
 }
