@@ -40,6 +40,9 @@ import cavesurvey.core.sketch.SketchSvg
 import cavesurvey.core.sketch.SketchView
 import cavesurvey.core.sketch.StrokeFilter
 import cavesurvey.core.sketch.anchorItem
+import cavesurvey.core.sketch.AreaItem
+import cavesurvey.core.sketch.ItemCodec
+import cavesurvey.core.sketch.PointEraser
 import cavesurvey.core.stats.SurveyStats
 import cavesurvey.core.store.ShotLog
 import cavesurvey.core.store.SurveyFolder
@@ -62,10 +65,16 @@ class Benchmarks {
     private val on = System.getProperty("bench") == "true"
     private val out = StringBuilder()
 
+    private val threads = java.lang.management.ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+
+    /** Median time of [runs] runs, and the memory one run allocates (the thread's allocation counter). */
     private fun time(name: String, runs: Int = 7, warm: Int = 3, block: () -> Any?) {
         repeat(warm) { block() }
+        val id = Thread.currentThread().id
+        val a0 = threads.getThreadAllocatedBytes(id)
         val ms = (1..runs).map { val t = System.nanoTime(); block(); (System.nanoTime() - t) / 1e6 }.sorted()
-        val line = String.format(java.util.Locale.ROOT, "%-52s %10.2f ms", name, ms[ms.size / 2])
+        val mb = (threads.getThreadAllocatedBytes(id) - a0) / runs / 1e6
+        val line = String.format(java.util.Locale.ROOT, "%-60s %10.2f ms %9.1f MB", name, ms[ms.size / 2], mb)
         println(line); out.append(line).append('\n')
     }
 
@@ -146,17 +155,40 @@ class Benchmarks {
         time("CSV export") { CsvExport.write(info, shots) }
         time("survey sheet PDF", runs = 3, warm = 1) { SurveySheet.write(data, "bench") }
         time("stats (lineplot positions)") { SurveyStats.of(info, shots) }
+        time("next station, worst case (after a loop closes) x100") {
+            val closed = shots + Shot(9_999_999, T0, ShotKind.SHOT, "3000", "1", 5.0, 0.0, 0.0, null, null, null, null, emptySet(), null, false)
+            repeat(100) { Stations.next(closed) }
+        }
+        time("shot list work per change (rows, next, backsights, header)") {
+            ShotRow.of(shots); Stations.next(shots); Backsights.checks(shots, info)
+            shots.filter { it.isLeg && !it.deleted }.map { setOf(it.from, it.to) }.distinct().size
+        }
         val open = SurveyFolder.open(folder).also { it.svxDelayMs = 2000 }   // as the app sets it
         var k = 0
         time("record 20 shots into the big survey (svx after a pause, as the app)", runs = 5, warm = 1) {
             repeat(20) { open.record(ShotKind.MANUAL, 3.0, 10.0, 0.0, from = "${3000 + k}", to = "${3001 + k}"); k++ }
         }
         open.flushSvx()
+        // How long a screen waits to read the shots while readings are being saved (each a sync).
+        run {
+            val writer = Thread { repeat(200) { open.record(ShotKind.MANUAL, 3.0, 10.0, 0.0, from = "w$it") } }
+            var worst = 0L
+            writer.start()
+            while (writer.isAlive) { val t = System.nanoTime(); open.shots.size; open.pendingCount; worst = maxOf(worst, System.nanoTime() - t) }
+            writer.join()
+            val line = String.format(java.util.Locale.ROOT, "%-60s %10.2f ms", "longest wait to read the shots while saving (worst of many)", worst / 1e6)
+            println(line); out.append(line).append('\n')
+        }
 
         val exe = File(System.getProperty("cavern.exe") ?: "")
         if (exe.canExecute()) {
             val cavern = Cavern(exe, File(System.getProperty("survex.lib")), Files.createTempDirectory("cav").toFile())
             time("Survex cavern run (3000 legs)", runs = 3, warm = 1) { cavern.process(info, shots) }
+            val result = cavern.process(info, shots)
+            time("is the Survex result for these shots? x3 (once per change each: strip, stats, plot)") {
+                repeat(3) { result.isFor(info, shots) }
+            }
+            time("stats with Survex positions") { SurveyStats.of(info, shots, result) }
         }
 
         // ---------------------------------------------------------------- sketch
@@ -177,6 +209,15 @@ class Benchmarks {
         time("eraser over 4000 items, 20 touch points (isWithin)", runs = 5, warm = 1) {
             for (p in taps) items.count { renderer.isWithin(it, p, 0.3) }
         }
+        time("eraser over 4000 items, 20 moves (PointEraser.sweep, as the app)", runs = 5, warm = 1) {
+            val gone = HashMap<Long, MutableSet<Int>>()
+            for (i in 1 until taps.size) PointEraser.sweep(items, taps[i - 1], taps[i], 0.3, gone)
+        }
+        val bedrock = AreaItem(1, "bedrock", Ink(), (0 until 60).map { i ->
+            val a = i * 2 * Math.PI / 60; Node(P2(15 * cos(a) * (1 + 0.2 * sin(3 * a)), 15 * sin(a)))
+        })
+        time("render a 30 m bedrock area", runs = 5) { renderer.render(bedrock) }
+        time("normalize 4000 items (every commit and relayout)", runs = 5) { items.forEach { ItemCodec.normalize(it) } }
         time("tie a 40-point stroke to 2000 legs (anchorItem)", runs = 5) {
             anchorItem(items[0], LegFrames((0 until 2000).map { LegFrame(it.toLong(), P2(it * 0.25, 0.0), P2(it * 0.25 + 0.25, 0.1)) }))
         }
