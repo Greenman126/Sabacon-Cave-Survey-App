@@ -52,6 +52,8 @@ class Bric4Driver(
     /** Shot numbers missing from the stream, waiting for the memory fetch to fill them. */
     private val missing = sortedSetOf<Long>()
     private var fetchedForGap = false
+    /** Shots that failed on the instrument, so each is reported once however often the memory sends it. */
+    private val failedShots = HashSet<Long>()
 
     var state: LinkState = LinkState.Off
         private set
@@ -148,11 +150,19 @@ class Bric4Driver(
     }
 
     private fun handle(out: Bric4Assembler.Out) {
-        out.failed?.let { host.onNotice(it) }
+        val bad = out.failedIndex?.takeIf { it >= 0 }
+        out.failed?.let { if (bad == null || failedShots.add(bad)) host.onNotice(it) }
+        // A failed shot has nothing to save, but it did arrive: its number isn't missing.
+        if (bad != null) numberSeen(bad, arrived = true)
         val r = out.reading ?: return
         val outcome = try { host.record(r) } catch (e: Exception) { SaveOutcome.NOT_SAVED_YET }
         val idx = r.index ?: return
-        if (outcome == SaveOutcome.SAVED || outcome == SaveOutcome.ALREADY_HAD || outcome == SaveOutcome.SKIPPED) {
+        numberSeen(idx, arrived = outcome != SaveOutcome.NOT_SAVED_YET)
+    }
+
+    /** Notes shot number [idx] and, when numbers before it never came, asks the BRIC4's memory for them. */
+    private fun numberSeen(idx: Long, arrived: Boolean) {
+        if (arrived) {
             received += idx
             missing.remove(idx)
             if (missing.isEmpty()) fetchedForGap = false

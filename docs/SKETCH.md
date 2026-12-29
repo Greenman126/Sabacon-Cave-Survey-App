@@ -179,7 +179,7 @@ inside are the shapes as drawn, pit ticks and patterns included, so other progra
 show them. White ink is written black for paper. The page is in metres at 1:100.
 
 Opening a sketch reads the SVG and replays the log lines made after it. A damaged log line
-is skipped; a damaged SVG is replaced by its newest good backup, and the log keeps the lines
+is skipped; a damaged or missing SVG is replaced by its newest good backup, and the log keeps the lines
 since the snapshot before the newest, so nothing is lost. `SketchCrashTest` kills a
 stand-in app at random moments while it draws and rewrites the SVG, and checks that no
 saved stroke is lost; a second run draws in two scraps by turns and checks both.

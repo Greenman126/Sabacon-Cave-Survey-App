@@ -442,8 +442,9 @@ third quicker and with half the memory. Every exported file is byte for byte wha
    length, would be named as its backsight. Older surveys keep the names they have.
 3. The BRIC4 asks its memory for everything since the last saved shot. Shots taken meanwhile
    with another app come in too.
-4. SD card backup writes the whole of a changed file each time, so a long survey writes its
-   whole `shots.log` again every few seconds while shooting. It is right, but hard on a slow card.
+4. SD card backup wrote the whole of a changed file each time, so a long survey wrote its
+   whole `shots.log` again every few seconds while shooting. Done since: see
+   "Writing little while shooting" in [docs/CARD-BACKUP.md](docs/CARD-BACKUP.md).
 5. DistoX, Cavway and SAP drivers have not met a real instrument.
 6. `SketchScreen.kt` and `PlotScreen.kt` are still long files that do several jobs each.
 

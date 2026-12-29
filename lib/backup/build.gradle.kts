@@ -10,4 +10,5 @@ description = "Backs survey folders up to a removable card (or any folder) and r
 dependencies {
     api(project(":lib:survey-store"))
     api(project(":lib:durable"))
+    testImplementation(project(":lib:sketch"))
 }

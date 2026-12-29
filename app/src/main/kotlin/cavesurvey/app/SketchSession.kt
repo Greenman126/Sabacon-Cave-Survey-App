@@ -360,10 +360,12 @@ class SketchSession(
     }
 
     fun redo() = background(scrap) { s -> s.redo(); snapshotIfDue(s) }
-    fun retry() = onIo {
+    /** Tries to save what couldn't be saved; [done] gets how many changes are still waiting. */
+    fun retry(done: (Int) -> Unit = {}) = onIo {
         val left = stores.values.sumOf { it.retryPending() }
         onMain { notice = if (left == 0) "Sketch saved." else "$left changes still not saved." }
         publish()
+        onMain { done(left) }
     }
 
     private fun titleOf(s: SketchStore): String {
@@ -596,19 +598,23 @@ class SketchSession(
      * Writes the SVG files and stops. Called when the sketch screen closes. The scrap on the
      * screen is always written; another only if it changed (a reshape, say). A new scrap that
      * was never drawn in has no files and is left that way.
+     *
+     * [done] gets how many changes could not be saved, as on a full disk. With any left the sketch
+     * doesn't stop: they are only in memory, so whoever closed it keeps it for another try.
      */
-    fun close(done: () -> Unit = {}) {
+    fun close(done: (Int) -> Unit = {}) {
         onIo {
             for ((n, s) in stores) {
                 if (!s.hasFiles) continue
                 if (n != active && !s.changedSinceSnapshot) continue
                 try { s.snapshot(renderer, centreline, titleOf(s)) } catch (e: Exception) {
-                    onMain { notice = "The sketch picture could not be written (${e.message}); every stroke is still in its log." }
+                    if (s.unsaved == 0) onMain { notice = "The sketch picture could not be written (${e.message}); every stroke is still in its log." }
                 }
             }
-            onMain(done)
+            val left = stores.values.sumOf { it.unsaved }
+            if (left == 0) io.shutdown() else publish()
+            onMain { done(left) }
         }
-        io.shutdown()
     }
 }
 

@@ -1,5 +1,6 @@
 package cavesurvey.core.importer
 
+import cavesurvey.core.Extend
 import cavesurvey.core.Lengths
 import cavesurvey.core.ShotFlag
 import cavesurvey.core.SurveyInfo
@@ -16,7 +17,8 @@ import kotlin.math.atan
  * Normal data in any column order is read, with backsights, `*units`, `*calibrate`, `*flags`
  * and `*case`. Passage (LRUD) data becomes splays. Splays are found the ways Survex and
  * TopoDroid write them: anonymous stations (`-`, `.`, `..`), or `*flags splay` with a made-up
- * station name like TopoDroid's `1a`. Diving, cartesian and other data styles are skipped and
+ * station name like TopoDroid's `1a`. The app's own files come back whole: what they keep in
+ * comment lines (see [appNote]) is read too. Diving, cartesian and other data styles are skipped and
  * counted, and so are `*include`, `*fix` and `*equate`, which have no place in one survey yet.
  */
 object SurvexImport {
@@ -64,7 +66,8 @@ object SurvexImport {
         var sketcher: String? = null
         var instrument: String? = null
         var title: String? = null
-        var case = "preserve"
+        /** "same": the default, where names that differ only in their capitals are one station. */
+        var case = "same"
 
         fun unit(q: String) = units[q] ?: if (q in LENGTH_QUANTITIES) METRES else DEGREES
 
@@ -88,16 +91,16 @@ object SurvexImport {
         var first: Settings? = null
         val notes = ArrayList<String>()
         var skipped = 0
+        /** How each station was first spelled, by its name in small letters. */
+        val spelled = HashMap<String, String>()
         fun hasData() = shots.isNotEmpty() || passage.isNotEmpty()
     }
 
     fun read(text: String, fileName: String): List<ImportedSurvey> {
         val lines = text.split('\n').map { it.trimEnd('\r') }
-        // The app's own Survex files start with the survey's name and "Written by Sabacon", or
-        // "Written by Cave Survey" when they were made under its first name.
-        val appFile = lines.take(5).any(AppName::signsSvx)
-        val appName = if (appFile) lines.firstOrNull()?.removePrefix(";")?.trim()?.takeIf { it.isNotEmpty() } else null
-        val appCave = if (appFile) lines.take(5).firstOrNull { it.startsWith("; Cave: ") }?.removePrefix("; Cave: ")?.trim() else null
+        val app = appHeader(lines)
+        /** Extended profile directions the app noted after the shots, by the leg's two stations. */
+        val extends = HashMap<Pair<String, String>, Extend>()
 
         val fileNotes = LinkedHashSet<String>()
         val top = Block(null, "", Settings())
@@ -115,13 +118,8 @@ object SurvexImport {
                 comment = line.substring(semi + 1).trim().ifEmpty { null }
                 line = line.substring(0, semi)
             }
-            // The app writes shots it was told to leave out as "; excluded: from to tape compass clino".
-            if (appFile && line.isBlank() && comment != null && comment.startsWith("excluded: ")) {
-                val body = comment.removePrefix("excluded: ")
-                val semi2 = body.indexOf(" ; ")
-                val data = if (semi2 >= 0) body.substring(0, semi2) else body
-                val c = if (semi2 >= 0) body.substring(semi2 + 3).trim().ifEmpty { null } else null
-                dataLine(cur, tokens(data), c, lineNo, excluded = true)
+            if (app != null && line.isBlank() && comment != null) {
+                if (i > app.lastLine) appNote(comment, cur, lineNo, extends)
                 continue
             }
             val t = line.trim()
@@ -182,7 +180,7 @@ object SurvexImport {
                     "instrument" -> tok.lastOrNull()?.takeIf { tok.size >= 2 }?.let { s.instrument = it }
                     "title" -> tok.getOrNull(1)?.let { s.title = it }
                     "case" -> tok.getOrNull(1)?.lowercase()?.let { c ->
-                        s.case = when (c) { "toupper", "upper" -> "upper"; "tolower", "lower" -> "lower"; else -> "preserve" }
+                        s.case = when (c) { "toupper", "upper" -> "upper"; "tolower", "lower" -> "lower"; "default" -> "same"; else -> "preserve" }
                     }
                     "include" -> fileNotes += "Line $lineNo: *include ${tok.getOrNull(1) ?: ""} was not followed. Import that file on its own."
                     "fix", "equate", "entrance", "export", "cs" -> fileNotes += "*$cmd lines aren't kept: the app has no place for them yet."
@@ -199,8 +197,93 @@ object SurvexImport {
         val withData = blocks.filter { it.hasData() }
         return withData.map { b ->
             val single = withData.size == 1
-            build(b, fileName, single, appName, appCave, fileNotes.toList())
+            build(b, fileName, if (single) app else null, extends, fileNotes.toList())
         }
+    }
+
+    /** The top of one of the app's own files: "; name", "; Cave: …", the survey comment, then "; Written by …". */
+    private class AppHeader(val name: String?, val cave: String, val comment: List<String>, val lastLine: Int)
+
+    /**
+     * What the top of [lines] says when the app wrote the file (as Sabacon, or as Cave Survey, its
+     * first name), or null when another program did. The survey comment stands before the line the
+     * app signs with and can have any number of lines, so every ";" line at the top is looked at.
+     */
+    private fun appHeader(lines: List<String>): AppHeader? {
+        val top = lines.takeWhile { it.isBlank() || it.trimStart().startsWith(";") }
+        val signed = top.indexOfLast(AppName::signsSvx)
+        if (signed < 0) return null
+        val said = top.take(signed).map { it.trim().removePrefix(";").trim() }
+        val cave = said.getOrNull(1)?.takeIf { it.startsWith("Cave: ") }
+        return AppHeader(said.firstOrNull()?.takeIf { it.isNotEmpty() }, cave?.removePrefix("Cave: ")?.trim() ?: "",
+            said.drop(if (cave != null) 2 else 1).filter { it.isNotEmpty() }, signed)
+    }
+
+    /**
+     * What the app keeps in comment lines, since Survex has no other place for it: shots left out
+     * ("excluded: from to tape compass clino"), shots with no station yet, and the extended
+     * profile's directions ("*eleft survey.from survey.to").
+     */
+    private fun appNote(comment: String, cur: Block, lineNo: Int, extends: HashMap<Pair<String, String>, Extend>) {
+        fun shot(mark: String): Pair<List<String>, String?> {
+            val body = comment.removePrefix(mark)
+            val semi = body.indexOf(" ; ")
+            return if (semi < 0) tokens(body) to null
+                else tokens(body.substring(0, semi)) to body.substring(semi + 3).trim().ifEmpty { null }
+        }
+        when {
+            comment.startsWith(EXCLUDED) -> shot(EXCLUDED).let { (data, c) -> dataLine(cur, data, c, lineNo, excluded = true) }
+            comment.startsWith(NO_STATION) -> shot(NO_STATION).let { (data, c) -> dataLine(cur, listOf(NOWHERE, "-") + data, c, lineNo, excluded = false) }
+            else -> {
+                val words = comment.split(' ')
+                val way = when (words[0]) {
+                    "*eleft" -> Extend.LEFT
+                    "*eright" -> Extend.RIGHT
+                    "vertical" -> Extend.VERTICAL
+                    else -> return
+                }
+                if (words.size == 3) extends[words[1].substringAfterLast('.') to words[2].substringAfterLast('.')] = way
+            }
+        }
+    }
+
+    private const val EXCLUDED = "excluded: "
+    private const val NO_STATION = "no station yet: "
+    /** Stands for the station of a shot that has none. */
+    private const val NOWHERE = "\u0000"
+
+    /**
+     * A survey's details read back from the survey.svx the app keeps beside its shots, for when
+     * survey.txt is lost: name, cave, comment, date, team, units and declination. Null when the
+     * app didn't write [text], or it is cut off before the shots start.
+     */
+    fun appDetails(text: String): SurveyInfo? {
+        val lines = text.split('\n').map { it.trimEnd('\r') }
+        val head = appHeader(lines) ?: return null
+        val data = lines.indexOfFirst { it.startsWith("*data ") }
+        if (data < 0) return null
+        val s = Settings()
+        val unread = LinkedHashSet<String>()
+        for (i in head.lastLine + 1 until data) {
+            val tok = tokens(lines[i].removePrefix("*"))
+            when (tok.firstOrNull()) {
+                "date" -> s.date = tok.getOrNull(1)?.let(::parseDate)
+                "team" -> tok.getOrNull(1)?.let { s.team += it; if ("pictures" in tok.drop(2)) s.sketcher = it }
+                "units" -> units(s, tok.drop(1), i + 1, unread)
+                "declination" -> s.declination = tok.getOrNull(1)?.toDoubleOrNull()?.takeIf { it.isFinite() }
+            }
+        }
+        return SurveyInfo(
+            name = head.name ?: return null,
+            date = s.date ?: return null,
+            team = s.team.joinToString(", "),
+            lengthUnit = if (s.unit("tape").name == "feet") Lengths.FEET else Lengths.METRES,
+            angleUnit = if (s.unit("compass").name == "grads") "grads" else "degrees",
+            declination = s.declination,
+            comment = head.comment.joinToString("\n"),
+            cave = head.cave,
+            sketcher = s.sketcher ?: "",
+        )
     }
 
     private fun dataLine(b: Block, tok: List<String>, comment: String?, lineNo: Int, excluded: Boolean) {
@@ -208,7 +291,12 @@ object SurvexImport {
         if (tok.isEmpty()) return
         if (s.style != "normal" && s.style != "passage") { b.skipped++; return }
         if (b.first == null) b.first = s.copy()
-        fun station(v: String) = when (s.case) { "upper" -> v.uppercase(); "lower" -> v.lowercase(); else -> v }
+        // Survex takes A1 and a1 as one station unless the file says otherwise (*case preserve). The
+        // name stays as the file first spells it, so it reads as written and the legs still join.
+        fun station(v: String) = when (s.case) {
+            "upper" -> v.uppercase(); "lower" -> v.lowercase(); "preserve" -> v
+            else -> b.spelled.getOrPut(v.lowercase()) { v }
+        }
         if (s.style == "passage") {
             val values = HashMap<String, String>()
             for ((k, name) in s.order.withIndex()) values[name] = tok.getOrNull(k) ?: break
@@ -249,6 +337,10 @@ object SurvexImport {
             if ("duplicate" in s.flags) add(ShotFlag.DUPLICATE)
             if ("surface" in s.flags) add(ShotFlag.SURFACE)
             if (excluded) add(ShotFlag.EXCLUDED)
+        }
+        if (from == NOWHERE) {
+            fore?.let { b.shots += Raw(null, null, metres, it.first, it.second, comment, flags, true) }
+            return
         }
         val splay = "splay" in s.flags || isAnon(from) || isAnon(to)
         // A shot from an anonymous point to a station is a splay at that station, the other way round.
@@ -354,7 +446,8 @@ object SurvexImport {
         }
     }
 
-    private fun build(b: Block, fileName: String, single: Boolean, appName: String?, appCave: String?, fileNotes: List<String>): ImportedSurvey {
+    /** [app] is the top of the file when the app wrote it and it holds this one survey. */
+    private fun build(b: Block, fileName: String, app: AppHeader?, extends: Map<Pair<String, String>, Extend>, fileNotes: List<String>): ImportedSurvey {
         val s = b.first ?: b.settings
         val notes = ArrayList<String>()
         val tape = s.unit("tape")
@@ -372,12 +465,17 @@ object SurvexImport {
                 else -> ImportedShot(r.from, null, len(r.metres), r.azimuth, r.clino, r.comment, r.flags)
             }
         }
+        if (extends.isNotEmpty()) shots = shots.map { s ->
+            // Every shot of the leg gets it, turned round for one taken from the other end, as in the app.
+            val e = if (!s.isLeg) null else extends[s.from!! to s.to!!] ?: extends[s.to to s.from]?.reversed()
+            if (e == null) s else s.copy(extend = e.code)
+        }
         shots = SurveyImport.withLrud(shots, b.passage.mapValues { (_, v) -> v.map { it?.let(::len) } }, notes)
         if (b.skipped > 0) notes += "${b.skipped} line${if (b.skipped == 1) "" else "s"} in a data style the app can't read were skipped."
         notes += b.notes
         notes += fileNotes
         val name = s.title?.takeIf { it.isNotBlank() }
-            ?: (if (single && appName != null) appName else null)
+            ?: app?.name
             ?: b.path.takeIf { it.isNotEmpty() }
             ?: fileName
         val date = s.date ?: LocalDate.now().also { notes += "The file gives no date, so today's date was used." }
@@ -389,8 +487,9 @@ object SurvexImport {
             lengthUnit = unit,
             declination = s.declination,
             instrument = s.instrument ?: "",
-            comment = "Imported from $fileName.svx",
-            cave = if (single) appCave ?: "" else "",
+            // The app's own files carry the survey comment at the top; it comes back with it.
+            comment = (app?.comment.orEmpty() + "Imported from $fileName.svx").distinct().joinToString("\n"),
+            cave = app?.cave ?: "",
             sketcher = s.sketcher ?: "",
         )
         return ImportedSurvey(info, shots, notes.distinct())

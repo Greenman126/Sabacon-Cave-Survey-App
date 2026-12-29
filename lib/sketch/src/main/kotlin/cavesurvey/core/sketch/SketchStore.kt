@@ -23,11 +23,13 @@ sealed class SketchOp {
  * - `sketches/plan-1.svg`: the whole sketch, rewritten atomically every [SNAPSHOT_EVERY]
  *   changes and on close, with the last 20 copies in the survey's backups folder.
  *
- * Opening reads the SVG and replays the log entries made after it. If the SVG is damaged the
+ * Opening reads the SVG and replays the log entries made after it. If the SVG is damaged or gone the
  * newest good backup is used instead; the log keeps the entries since the snapshot before the
  * newest, so nothing written since that backup is lost either.
  *
- * Not thread safe: the app calls it from its one storage thread.
+ * Not thread safe: the app calls it from its one storage thread. A sketch closed and opened again
+ * at once may still be writing its last snapshot when the new one starts, so what the two do to
+ * the same files takes turns ([FILES]).
  */
 class SketchStore private constructor(
     val surveyFolder: File,
@@ -44,6 +46,8 @@ class SketchStore private constructor(
         const val KEEP_BACKUPS = 20
         const val HEADER = "# cave-survey sketch log v1"
         private const val UNDO_LIMIT = 200
+        /** Held while sketch files are read, added to or replaced. */
+        private val FILES = Any()
 
         fun open(surveyFolder: File, view: SketchView, clock: Clock = Clock.systemUTC(), scrap: Int = 1): SketchStore =
             SketchStore(surveyFolder, view, clock, scrap).also { it.load(readOnly = false) }
@@ -108,7 +112,7 @@ class SketchStore private constructor(
     val unsaved get() = pending.size
     fun newId(): Long = nextId++
 
-    private fun load(readOnly: Boolean) {
+    private fun load(readOnly: Boolean) = synchronized(FILES) {
         if (!readOnly) {
             dir.mkdirs()
             for (f in dir.listFiles() ?: emptyArray()) if (Durable.TMP_MARK in f.name) f.delete()
@@ -122,9 +126,13 @@ class SketchStore private constructor(
             read = try {
                 SketchSvg.read(svgFile.readText(Charsets.UTF_8))
             } catch (e: Exception) {
-                warnings += "${svgFile.name} could not be read (${e.message}); the newest good backup was used."
-                newestGoodBackup()
+                newestGoodBackup().also { warnings += "${svgFile.name} could not be read (${e.message}); " + standIn(it) }
             }
+        } else if (logFile.exists()) {
+            // A sketch not yet written whole has only its log. One that was, but whose SVG is gone,
+            // has a backup, or a log that starts part way through: its older entries were trimmed.
+            read = newestGoodBackup()
+            if (read != null || logStartsLate()) warnings += "${svgFile.name} is missing; " + standIn(read)
         }
         if (read != null) {
             for (it in read.items) items[it.id] = it
@@ -154,6 +162,19 @@ class SketchStore private constructor(
             }
         }
         nextId = maxOf(nextId, (items.keys.maxOrNull() ?: 0) + 1)
+    }
+
+    private fun standIn(backup: SketchSvg.Read?): String =
+        if (backup != null) "the newest good backup was used." else "there is no good backup, so only the changes still in ${logFile.name} are here."
+
+    /** Whether the log's first readable entry isn't the sketch's first change. */
+    private fun logStartsLate(): Boolean {
+        for (raw in splitLines(logFile.readBytes())) {
+            if (raw.isEmpty() || raw[0] == '#'.code.toByte()) continue
+            val seq = LineCodec.unseal(raw)?.substringBefore(' ')?.toLongOrNull() ?: continue
+            return seq > 1
+        }
+        return false
     }
 
     private fun newestGoodBackup(): SketchSvg.Read? {
@@ -288,7 +309,7 @@ class SketchStore private constructor(
      * line cut short; the new lines then start on a line of their own, so they aren't glued
      * to the broken one and skipped with it the next time the sketch is opened.
      */
-    private fun appendLog(text: String) {
+    private fun appendLog(text: String) = synchronized(FILES) {
         val prefix = when {
             !logFile.exists() -> HEADER + "\n"
             endsMidLine() -> "\n"
@@ -322,14 +343,16 @@ class SketchStore private constructor(
         if (pending.isNotEmpty()) flushPending()
         val seq = nextSeq - 1
         val text = SketchSvg.write(view, items.values, renderer, seq, nextId, centreline, title)
-        Durable.replace(svgFile, text.toByteArray(Charsets.UTF_8), backups, KEEP_BACKUPS)
-        val back = SketchSvg.read(svgFile.readText(Charsets.UTF_8))
-        if (back.seq != seq || back.items.size != items.size) throw IOException("the new ${svgFile.name} did not read back the same")
-        val keepAfter = snapshotSeq
-        previousSnapshotSeq = snapshotSeq
-        snapshotSeq = seq
-        sinceSnapshot = 0
-        trimLog(keepAfter)
+        synchronized(FILES) {
+            Durable.replace(svgFile, text.toByteArray(Charsets.UTF_8), backups, KEEP_BACKUPS)
+            val back = SketchSvg.read(svgFile.readText(Charsets.UTF_8))
+            if (back.seq != seq || back.items.size != items.size) throw IOException("the new ${svgFile.name} did not read back the same")
+            val keepAfter = snapshotSeq
+            previousSnapshotSeq = snapshotSeq
+            snapshotSeq = seq
+            sinceSnapshot = 0
+            trimLog(keepAfter)
+        }
     }
 
     private fun trimLog(keepAfter: Long) {

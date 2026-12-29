@@ -203,7 +203,8 @@ indication before the app sees it. So the BRIC4's own memory is the safety net:
    doesn't fill it either, the screen names the missing numbers. A jump of more than 2,000 is
    not taken for lost shots: the screen says the numbering jumped.
 4. A reading sent twice is stored once, recognised by instrument and shot number (`src` and
-   `idx` in `shots.log`).
+   `idx` in `shots.log`) and by being the same measurement: the same clock or the same numbers. A
+   BRIC4 whose numbers start again, after a reset say, gives new shots old numbers, and those are kept.
 5. The catch-up is skipped when the BRIC4 has been used for another survey since, so
    reopening an older survey never pulls in another survey's shots.
 
@@ -218,7 +219,7 @@ Known limits:
 - A measurement whose metadata packet is lost is stored without a shot number. When the
   catch-up brings it back with its number, it is recognised by its identical first packet
   (date, length and angles) and not stored twice: an edit gives the stored one its number and
-  roll. `Bric4FuzzTest` cuts the link at random
+  roll, and if it was deleted meanwhile it stays deleted. `Bric4FuzzTest` cuts the link at random
   points, including between a shot's two packets, and checks every shot is stored once.
 
 ## Permissions and Android versions
@@ -258,5 +259,6 @@ On 27 December 2026 a real BRIC4 paired and its shots came in. Still worth check
   shots on it, switch it back on: the shots should arrive. Also walk out of range and back.
 - The clock fields: the app reads months as 1 to 12. A shot's time shows in `shots.log`'s
   `raw` field.
-- Whether a failed shot uses up a shot number (if it does, a "didn't arrive" message may
-  follow a failed shot).
+- Whether a failed shot uses up a shot number, and is sent again from memory. Either way it is
+  reported once and not counted as missing.
+- Whether clearing the BRIC4's memory starts its shot numbers again.

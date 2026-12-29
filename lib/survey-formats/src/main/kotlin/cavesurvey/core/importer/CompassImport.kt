@@ -4,6 +4,7 @@ import cavesurvey.core.Lengths
 import cavesurvey.core.ShotFlag
 import cavesurvey.core.SurveyInfo
 import cavesurvey.core.formats.AppName
+import cavesurvey.core.formats.CompassExport
 import java.time.LocalDate
 import kotlin.math.abs
 
@@ -124,18 +125,22 @@ object CompassImport {
         // <version>" ("Cave Survey <version>" under its first name). Only the end is the app's
         // mark: a comment about Sabacon itself is the surveyor's own words.
         val said = comment.split(" - ").map { it.trim() }.filter { it.isNotEmpty() }
-        val parts = if (said.isNotEmpty() && AppName.signsCompass(said.last())) said.dropLast(1) else said
+        val signed = said.isNotEmpty() && AppName.signsCompass(said.last())
+        val parts = if (signed) said.dropLast(1) else said
+        // With no cave filled in, the app's files have the survey's whole name on the first line, which
+        // Compass keeps for the cave; the SURVEY NAME line only has room for 12 letters of it.
+        val wholeName = cave.takeIf { signed && CompassExport.surveyName(it) == name }
         val sketcher = parts.firstOrNull { it.startsWith("Sketcher: ") }?.removePrefix("Sketcher: ")?.trim() ?: ""
         val surveyComment = parts.filterNot { it.startsWith("Sketcher: ") }.joinToString(" - ")
         val info = SurveyInfo(
             // Compass names have no spaces; underscores usually stand for them.
-            name = name.replace('_', ' ').trim().ifEmpty { fileName },
+            name = wholeName ?: name.replace('_', ' ').trim().ifEmpty { fileName },
             date = date ?: LocalDate.now().also { notes += "The survey gives no date, so today's date was used." },
             team = team,
             lengthUnit = unit,
             declination = declination.takeIf { it != 0.0 },
             comment = listOf(surveyComment, "Imported from $fileName.dat").filter { it.isNotBlank() }.joinToString(". "),
-            cave = cave,
+            cave = if (wholeName != null) "" else cave,
             sketcher = sketcher,
         )
         return ImportedSurvey(info, withLrud, notes.distinct())

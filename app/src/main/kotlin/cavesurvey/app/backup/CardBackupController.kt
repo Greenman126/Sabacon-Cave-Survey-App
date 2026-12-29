@@ -21,9 +21,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Keeps the SD card copy of the surveys up to date, on a thread of its own so that saving a
- * shot never waits for the card. The open survey is looked at every [TICK_MS]; only files
- * that changed are copied. Every survey is brought up to date at start-up, and the open one
- * when it is closed and when the app leaves the screen.
+ * shot never waits for the card. The open survey is looked at every [TICK_MS] and its newest shots
+ * are copied; only what changed is written. Every survey is brought up to date file for file at
+ * start-up, and the open one when it is closed and when the app leaves the screen.
  *
  * It only reads the survey folders on the tablet (see [CardBackup]); a missing or full card
  * pauses the backup and nothing else.
@@ -93,6 +93,9 @@ class CardBackupController(
     /** Copies a survey's changes now, as when it is closed or the app leaves the screen. */
     fun syncNow(folder: File) = work { connect()?.let { record(it.backup(folder)) } }
 
+    /** A survey was deleted from the tablet. Its copy stays on the card, and no new survey may take its place there. */
+    fun surveyDeleted(folder: File) = work { backup?.released(folder) }
+
     /** The person picked a folder (already granted to the app for good). */
     fun choose(treeUri: String) = work {
         val old = app.cardTree
@@ -142,7 +145,7 @@ class CardBackupController(
         val b = connect() ?: return
         if (state == State.OK) {
             val w = watched
-            if (w != null) record(b.backup(w))
+            if (w != null) record(b.backup(w, whole = false))
             else if (++troubleTicks >= TROUBLE_EVERY) {
                 // Nothing open: still notice a card taken out, so the Surveys screen says so.
                 troubleTicks = 0
@@ -158,7 +161,7 @@ class CardBackupController(
 
     private fun catchUpAll(b: CardBackup) {
         val results = b.backupAll(root)
-        val failed = results.lastOrNull() as? CardBackup.Result.Failed
+        val failed = results.firstOrNull { it is CardBackup.Result.Failed }
         when {
             failed != null -> record(failed)
             results.isNotEmpty() -> results.forEach { record(it) }

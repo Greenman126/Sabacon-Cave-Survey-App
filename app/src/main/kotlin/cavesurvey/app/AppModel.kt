@@ -201,7 +201,11 @@ class AppModel(
     /** The app is leaving the screen: bring survey.svx up to date now rather than after the pause. */
     fun onStopped() {
         val s = survey ?: return
-        background { s.flushSvx(); card.syncNow(s.folder) }
+        background {
+            if (s.pendingCount > 0) s.retryPending()
+            s.flushSvx()
+            card.syncNow(s.folder)
+        }
     }
 
     /** The person is going to Android settings to turn on All files access. */
@@ -287,6 +291,7 @@ class AppModel(
         if (survey?.folder == entry.folder) return@background
         val error = try {
             library.deleteArchived(entry.folder)
+            card.surveyDeleted(entry.folder)
             null
         } catch (e: Exception) {
             "Couldn't delete ${entry.name}: ${SurveyLibrary.describe(e)}."
@@ -486,6 +491,8 @@ class AppModel(
 
     fun sketch(view: cavesurvey.core.sketch.SketchView): SketchSession? {
         val s = survey ?: return null
+        // Never another survey's sketch: what is drawn goes into the files of the one that is open.
+        sketches[view]?.takeIf { it.folder != s.folder }?.let { it.close(); sketches.remove(view) }
         return sketches.getOrPut(view) {
             SketchSession(s.folder, s.info.name, view, lengthUnit = s.info.lengthUnit).also { it.open(lastScrap["${s.folder.path}|${view.word}"]) }
         }
@@ -500,20 +507,71 @@ class AppModel(
 
     /** Leaves the sketch screen; each open sketch writes its SVG file on its own thread. */
     fun closeSketch() {
-        survey?.let { sv -> for ((v, s) in sketches) lastScrap["${sv.folder.path}|${v.word}"] = s.scrap }
-        for (s in sketches.values) s.close()
-        sketches.clear()
+        closeSketches()
         screen = if (survey != null) Screen.Shots else Screen.Surveys
+    }
+
+    /**
+     * Closes the sketches that are open; [then] runs once their files are written. One with changes
+     * the disk didn't take is kept as it is, with them, for when the sketch is opened again or the
+     * survey is closed.
+     */
+    private fun closeSketches(then: () -> Unit = {}) {
+        val open = sketches.toList()
+        sketches.clear()
+        if (open.isEmpty()) return then()
+        var writing = open.size
+        for ((v, s) in open) {
+            lastScrap["${s.folder.path}|${v.word}"] = s.scrap
+            s.close { left ->
+                if (left > 0 && survey?.folder == s.folder && v !in sketches) {
+                    sketches[v] = s
+                    notice = "${plural(left, "sketch change")} not saved yet. Nothing drawn is lost: it is kept and tried again."
+                }
+                if (--writing == 0) then()
+            }
+        }
     }
 
     /** Where the sketch toolbar file lives: next to the survey folders. */
     val toolbarRoot: File get() = app.surveyRoot
 
+    /**
+     * Closes the open survey. Shots or drawing that couldn't be saved yet are only in memory, so
+     * they are tried again first, and with any still left the survey stays open rather than lose them.
+     */
     fun closeSurvey() {
+        val s = survey
+        if (s == null || (s.pendingCount == 0 && sketches.values.none { it.unsaved > 0 })) return leaveSurvey()
+        background {
+            val shots = s.retryPending()
+            onMain {
+                if (survey !== s) return@onMain
+                revision++
+                retrySketches(sketches.values.toList(), shots) { left ->
+                    if (survey !== s) return@retrySketches
+                    if (left == 0) leaveSurvey()
+                    else notice = "${plural(left, "change")} not saved yet, so the survey stays open. " +
+                        "Free some space on this device, then close it again."
+                }
+            }
+        }
+    }
+
+    private fun retrySketches(rest: List<SketchSession>, left: Int, done: (Int) -> Unit) {
+        val s = rest.firstOrNull() ?: return done(left)
+        s.retry { retrySketches(rest.drop(1), left + it, done) }
+    }
+
+    private fun leaveSurvey() {
         // Readings go into the open survey only; the instrument keeps any later ones in memory.
         instrument.disconnect()
         val s = survey
-        if (s != null) background { s.flushSvx(); card.syncNow(s.folder); SurveyBackup.zip(s.folder) }
+        // The sketch may still be open here (Side by side shows it beside the way out). Its files are
+        // written first, so the card's copy and the zip have them.
+        closeSketches {
+            if (s != null) background { s.flushSvx(); card.syncNow(s.folder); SurveyBackup.zip(s.folder) }
+        }
         card.watch(null)
         survey = null
         survex = null

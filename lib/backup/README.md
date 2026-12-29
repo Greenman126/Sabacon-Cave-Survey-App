@@ -2,7 +2,7 @@
 
 Package `cavesurvey.core.backup`. Depends on [survey-store](../survey-store), [durable](../durable).
 
-`CardBackup(card).backup(surveyFolder)` copies a survey folder (without its `backups/`) to a removable card, safely: new files go into a temporary folder that is swapped in only when complete, with a manifest of sizes and CRCs. `backupAll(root)`, `list(tabletFolders)` (what's on the card and how it compares), `restore(dir, root)`.
+`CardBackup(card).backup(surveyFolder)` copies a survey folder (without its `backups/`) to a removable card, safely: each file is written beside the old one and swapped in only when complete, with a manifest of sizes and CRCs. `backup(folder, whole = false)`, for every few seconds while a survey is shot, puts the newest shots on the card without writing a long log again. `backupAll(root)`, `list(tabletFolders)` (what's on the card and how it compares), `restore(dir, root)`.
 
 `CardFolder` is the small interface it writes through (list, read, create, delete, rename, free space). The app's Android version (Storage Access Framework) is `app/.../backup/SafCardFolder.kt`; for a plain folder see the example in docs/REUSE.md.
 
