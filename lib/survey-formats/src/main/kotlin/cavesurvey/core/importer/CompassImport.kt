@@ -16,7 +16,8 @@ import kotlin.math.abs
  * Compass keeps every length in decimal feet and every angle in degrees, whatever the FORMAT
  * line says the notebook used. Surveys whose notebook was in metres come in as metres, the rest
  * as feet. Backsights become shots taken back the other way, LRUD becomes four splays per
- * station, and the CORRECTIONS line is applied to the readings.
+ * station, and the CORRECTIONS line is applied to the readings. What the format's own page leaves
+ * open (the S flag, backsights marked C, corrections for backsights) is read as Survex reads it.
  */
 object CompassImport {
     const val MISSING = -900.0
@@ -36,7 +37,8 @@ object CompassImport {
         var declination = 0.0
         var format = ""
         var corr = doubleArrayOf(0.0, 0.0, 0.0)
-        var corr2 = doubleArrayOf(0.0, 0.0)
+        /** Backsights' own corrections; without any, the foresights' ones are theirs too. */
+        var corr2: DoubleArray? = null
         var dataStart = -1
         var i = 1
         while (i < lines.size) {
@@ -70,12 +72,13 @@ object CompassImport {
         val metres = format.getOrNull(1)?.uppercaseChar() == 'M'
         val unit = if (metres) Lengths.METRES else Lengths.FEET
         fun len(feet: Double) = if (metres) feet * Lengths.METRES_PER_FOOT else feet
-        // 11 characters: no backsights noted. 12 or 13: the 12th says B (backsights) or N.
-        // 15: a five-item shot order, so the backsight letter is the 14th. The last letter of
+        // 11 characters: no backsights noted. 12 or 13: the 12th says B or C (backsights; C shows
+        // them turned round in Compass) or N. 15: a five-item shot order, so that letter is the
+        // 14th. The last letter of
         // 13 and 15 says whether LRUD is at the From (F) or To (T) station.
         val backsights = when (format.length) {
-            12, 13 -> format[11].uppercaseChar() == 'B'
-            15 -> format[13].uppercaseChar() == 'B'
+            12, 13 -> format[11].uppercaseChar() in "BC"
+            15 -> format[13].uppercaseChar() in "BC"
             else -> null
         }
         val lrudAtTo = (format.length == 13 || format.length == 15) && format.last().uppercaseChar() == 'T'
@@ -83,10 +86,15 @@ object CompassImport {
         val shots = ArrayList<ImportedShot>()
         val lrud = LinkedHashMap<String, List<Double?>>()
         var turned = 0
-        for (k in dataStart until lines.size) {
-            val raw = lines[k]
-            if (raw.isBlank()) continue
-            val row = parseRow(raw, backsights) ?: run { notes += "A line that isn't a shot was skipped: ${raw.trim().take(40)}"; null } ?: continue
+        var undrawn = 0
+        val rows = (dataStart until lines.size).map { lines[it] }.filter { it.isNotBlank() }.mapNotNull { raw ->
+            parseRow(raw, backsights).also { if (it == null) notes += "A line that isn't a shot was skipped: ${raw.trim().take(40)}" }
+        }
+        // A splay's far end is a made-up station. One that other shots use as well is a real one, and
+        // the shot to it stays a leg, so nothing comes apart.
+        val legStations = rows.filter { 'S' !in it.flags }.flatMap { listOf(it.from, it.to) }.toSet()
+        val back0 = corr2 ?: corr
+        for (row in rows) {
             if (row.from == row.to && row.length == 0.0) {
                 // A zero-length shot from a station to itself only carries that station's LRUD.
                 val sides = listOf(row.left, row.right, row.up, row.down).map { v -> v.takeIf { it >= 0.0 }?.let(::len) }
@@ -95,13 +103,15 @@ object CompassImport {
             }
             val length = len(row.length + corr[2])
             val flags = buildSet {
-                if ('X' in row.flags || 'P' in row.flags) add(ShotFlag.EXCLUDED)
+                if ('X' in row.flags) add(ShotFlag.EXCLUDED)
                 if ('L' in row.flags) add(ShotFlag.DUPLICATE)
             }
+            // P only keeps a shot off Compass's plot. It still places stations and closes loops.
+            if ('P' in row.flags && 'X' !in row.flags) undrawn++
             val fore = if (row.bearing > MISSING && row.inc > MISSING) (SurveyImport.normAz(row.bearing + corr[0]) to (row.inc + corr[1]))
                 else if (row.inc > MISSING && abs(abs(row.inc) - 90.0) < 1e-9) (0.0 to row.inc) else null
             var back = if (row.bearing2 != null && row.bearing2 > MISSING && row.inc2 != null && row.inc2 > MISSING)
-                (SurveyImport.normAz(row.bearing2 + corr2[0]) to (row.inc2 + corr2[1])) else null
+                (SurveyImport.normAz(row.bearing2 + back0[0]) to (row.inc2 + back0[1])) else null
             if (fore != null && back != null) {
                 // Backsights are kept as read, about opposite the foresight. A file that stored
                 // them already turned round gives a back bearing near the fore bearing.
@@ -111,13 +121,24 @@ object CompassImport {
             }
             if (fore == null && back == null) { notes += "Shot ${row.from} to ${row.to} has no bearing and was skipped."; continue }
             val c = row.comment.ifBlank { null }
-            fore?.let { shots += ImportedShot(row.from, row.to, length, it.first, it.second, c, flags) }
-            back?.let { shots += ImportedShot(row.to, row.from, length, it.first, it.second, if (fore == null) c else null, flags) }
+            // A splay stays at the end that is a station, pointing away from it.
+            val atFrom = row.to !in legStations
+            val splayAt = if ('S' !in row.flags || (!atFrom && row.from in legStations)) null else if (atFrom) row.from else row.to
+            if (splayAt != null) {
+                val away = (if (atFrom) fore else back)
+                    ?: (if (atFrom) back else fore)!!.let { SurveyImport.reversed(it.first, it.second) }
+                shots += ImportedShot(splayAt, null, length, away.first, away.second, c, flags - ShotFlag.DUPLICATE)
+            } else {
+                fore?.let { shots += ImportedShot(row.from, row.to, length, it.first, it.second, c, flags) }
+                back?.let { shots += ImportedShot(row.to, row.from, length, it.first, it.second, if (fore == null) c else null, flags) }
+            }
             val at = if (lrudAtTo) row.to else row.from
+            if (splayAt != null && at != splayAt) continue
             val sides = listOf(row.left, row.right, row.up, row.down).map { v -> v.takeIf { it >= 0.0 }?.let(::len) }
             if (at !in lrud && sides.any { it != null }) lrud[at] = sides
         }
         if (turned > 0) notes += "$turned backsight${if (turned == 1) " was" else "s were"} stored already turned round and came in as read."
+        if (undrawn > 0) notes += "$undrawn shot${if (undrawn == 1) "" else "s"} that Compass leaves off its plot came in like the others."
         val withLrud = SurveyImport.withLrud(shots, lrud, notes)
         if (shots.isEmpty()) return null
 

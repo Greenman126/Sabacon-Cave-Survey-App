@@ -306,6 +306,52 @@ class ImportTest {
         assertEquals(0, imp.shots.count { it.from == "0" && it.comment?.startsWith("LRUD") == true })
     }
 
+    /** Flags P and S, backsights marked C, and corrections without a second set, as Survex reads them. */
+    @Test
+    fun compassFlagsCorrectionsAndBacksightsKeepTheLoop() {
+        fun file(header: String, vararg rows: String) = SurveyImport.read("c.dat", (listOf("BIG CAVE", "SURVEY NAME: C",
+            "SURVEY DATE: 7 10 1985  COMMENT:", "SURVEY TEAM:", "Ann", header, "", "FROM TO LENGTH BEARING INC LEFT UP DOWN RIGHT AZM2 INC2 FLAGS COMMENTS", "")
+            + rows).joinToString("\r\n").toByteArray()).surveys.single()
+        val none = "-9.90 -9.90 -9.90 -9.90"
+
+        val imp = file("DECLINATION: 0.00  FORMAT: DDDDLUDRLADNF  CORRECTIONS: 0.00 0.00 0.00",
+            "A1 A2 10.00 0.00 0.00 $none",
+            "A2 A3 10.00 90.00 0.00 $none #|P# over the hill",
+            "A3 A1 14.14 225.00 0.00 $none #|PL#",
+            "A2 A2a 3.00 45.00 10.00 $none #|S# wall",
+            "A3x A3 2.00 20.00 -5.00 $none #|S#",
+            "A1 A3 14.20 45.00 0.00 $none #|S#",
+            "A3 A9 5.00 10.00 0.00 $none #|XP#")
+        assertEquals(listOf("A1" to "A2", "A2" to "A3", "A3" to "A1", "A2" to null, "A3" to null, "A1" to "A3", "A3" to "A9"), imp.shots.map { it.from to it.to })
+        assertEquals(emptySet(), imp.shots[1].flags, "P leaves a shot off the plot, not out of the survey")
+        assertEquals(setOf(ShotFlag.DUPLICATE), imp.shots[2].flags)
+        assertEquals("wall", imp.shots[3].comment)
+        assertEquals(200.0, imp.shots[4].azimuth, 1e-9, "at the end that is a station, pointing away from it")
+        assertEquals(5.0, imp.shots[4].clino, 1e-9)
+        assertEquals(setOf(ShotFlag.EXCLUDED), imp.shots[6].flags)
+        assertTrue(imp.notes.any { it.startsWith("2 shots that Compass leaves off") }, imp.notes.toString())
+
+        // Backsights marked C are read as those marked B are, whichever way round they were stored.
+        val c = file("DECLINATION: 0.00  FORMAT: DDDDLUDRLADadCF  CORRECTIONS: 2.00 -1.00 0.50",
+            "A1 A2 10.00 30.00 5.00 $none 210.00 -5.00 tight",
+            "A2 A3 10.00 40.00 5.00 $none 40.00 5.00")
+        assertEquals(listOf("A1" to "A2", "A2" to "A1", "A2" to "A3", "A3" to "A2"), c.shots.map { it.from to it.to })
+        assertEquals("tight", c.shots[0].comment)
+        // With no second set, the corrections are the backsights' too.
+        assertEquals(listOf(32.0, 212.0), c.shots.take(2).map { it.azimuth })
+        assertEquals(listOf(4.0, -6.0), c.shots.take(2).map { it.clino })
+        assertEquals(10.5, c.shots[1].distance, 1e-9)
+
+        val two = file("DECLINATION: 0.00  FORMAT: DDDDLUDRLADadBF  CORRECTIONS: 2.00 -1.00 0.50 CORRECTIONS2: 0.00 0.00",
+            "A1 A2 10.00 30.00 5.00 $none 210.00 -5.00")
+        assertEquals(210.0, two.shots[1].azimuth, 1e-9, "a second set of nothing is nothing")
+
+        // Passage sizes noted at the far end of a splay are at no station.
+        val tip = file("DECLINATION: 0.00  FORMAT: DDDDLUDRLADNT  CORRECTIONS: 0.00 0.00 0.00",
+            "A1 A2 10.00 30.00 5.00 1.00 2.00 3.00 4.00", "A2 A2a 3.00 45.00 10.00 1.00 1.00 1.00 1.00 #|S#")
+        assertEquals(setOf("A1", "A2"), tip.shots.flatMap { listOfNotNull(it.from, it.to) }.toSet())
+    }
+
     @Test
     fun handMadeCompassFileWithSeveralSurveys() {
         val text = listOf(
