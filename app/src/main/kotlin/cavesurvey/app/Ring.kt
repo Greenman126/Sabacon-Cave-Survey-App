@@ -51,6 +51,8 @@ import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -58,8 +60,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -95,7 +95,14 @@ class RingButton(
 )
 
 /** A small round button in a bottom corner, which [ring] opens from. */
-class Puck(val ring: String, val left: Boolean, val label: String, /** Filled, when what it stands for isn't the usual thing. */ val on: Boolean = false, val picture: @Composable () -> Unit)
+class Puck(
+    val ring: String,
+    val left: Boolean,
+    val label: String,
+    /** Filled, when what it stands for isn't the usual thing: any tool but Draw. */
+    val on: Boolean = false,
+    val picture: @Composable () -> Unit,
+)
 
 /** Which ring is open, where it was asked for, and what a finger is on. */
 class RingState {
@@ -111,7 +118,6 @@ class RingState {
     var flying by mutableStateOf<Pair<String, Spot>?>(null)
     /** What a flick just picked, shown beside the round button for a moment. */
     var said by mutableStateOf<Pair<String, String>?>(null)
-
     /** The button just used on a ring that stays open: the middle says what it did, for a moment. */
     var told by mutableStateOf<Spot?>(null)
 

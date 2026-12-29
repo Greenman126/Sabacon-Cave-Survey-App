@@ -18,7 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-/** The ring on the shot list, and the round button's picture on the list and the plot. */
+/** The ring on the shot list. */
 private const val LIST_RING = "list"
 
 /** The one round button of a screen that has a single ring, on the side of the thumb most people use. */
