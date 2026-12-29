@@ -46,6 +46,7 @@ import androidx.compose.ui.window.DialogProperties
 import cavesurvey.app.BigButton
 import cavesurvey.app.Dot
 import cavesurvey.app.Field
+import cavesurvey.app.ToolButton
 import cavesurvey.core.instrument.Capability
 import cavesurvey.core.instrument.Command
 import cavesurvey.core.instrument.LinkState
@@ -159,10 +160,21 @@ fun InstrumentSheet(c: InstrumentController, onDismiss: () -> Unit, remote: Bool
             else -> BigButton("Disconnect", { c.disconnect() }, Modifier.fillMaxWidth())
         }
         if (remote) RemoteButtons(c)
+        WhenSaved(c.alert)
         Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
             Spacer(Modifier.weight(1f))
             BigButton("Close", onDismiss)
         }
+    }
+}
+
+/** How a saved shot is told without looking: one short for a shot, short and long for a leg. Turning one on plays it. */
+@Composable
+private fun WhenSaved(alert: ShotAlert) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("When a shot is saved", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = Field.muted)
+        if (alert.canBuzz) ToolButton("Buzz", { alert.switchBuzz(!alert.buzz) }, on = alert.buzz, solid = false)
+        ToolButton("Sound", { alert.switchSound(!alert.sound) }, on = alert.sound, solid = false)
     }
 }
 

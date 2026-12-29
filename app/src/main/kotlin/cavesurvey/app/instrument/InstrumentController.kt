@@ -30,6 +30,7 @@ import cavesurvey.core.live.InstrumentLedger
 import cavesurvey.core.instrument.InstrumentRegistry
 import cavesurvey.core.instrument.LinkState
 import cavesurvey.core.live.LiveShots
+import cavesurvey.core.live.ShotCue
 import cavesurvey.core.instrument.SimulatedBric4
 import cavesurvey.core.live.SurveyInstrumentHost
 import java.io.File
@@ -80,6 +81,9 @@ class InstrumentController(
         private set
 
     var asker: BluetoothAsker? = null
+
+    /** The buzz and sound for a saved shot. */
+    val alert = ShotAlert(context)
 
     private val main = Handler(Looper.getMainLooper())
     private val prefs = context.getSharedPreferences("instruments", Context.MODE_PRIVATE)
@@ -281,7 +285,11 @@ class InstrumentController(
         }
         val newLoop = ExecutorLoop("instrument")
         val host = SurveyInstrumentHost(survey,
-            onRecorded = onRecorded,
+            onRecorded = { r ->
+                // The reading has been dealt with by now, so nothing here can lose it.
+                ShotCue.of(r)?.let { alert.tell(it) }
+                onRecorded(r)
+            },
             stateChanged = { s -> main.post { if (link === l) state = s } },
             notice = { t -> main.post { onNotice(t) } },
             ledger = ledger)
