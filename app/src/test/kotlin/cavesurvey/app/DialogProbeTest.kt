@@ -77,7 +77,7 @@ class DialogProbeTest {
                 out.append("| dialog=${d != null} showing=${d?.isShowing} shown=${ShadowDialog.getShownDialogs().size} layouts=$layouts draws=$draws writes=$writes behind=$mine " +
                     "pending=${p.map { it.hasPendingMeasureOrLayout }} behindPending=${root.hasPendingMeasureOrLayout} size=${d?.window?.decorView?.let { "${it.width}x${it.height} asked=${it.isLayoutRequested}" }} " +
                     "words=${p.flatMap { r -> r.semanticsOwner.getAllSemanticsNodes(true).flatMap { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } } }.take(3)} " +
-                    "recomposers=${Recomposer.runningRecomposers.value.map { "${it.state.value} ${it.hasPendingWork}" }} ")
+                    "recomposers=${Recomposer.runningRecomposers.value.map { "${it.hasPendingWork} ${it.changeCount}" }} ")
             }
             out.append("\n")
             shown = false; frame(20); shown = true; frame(5)
