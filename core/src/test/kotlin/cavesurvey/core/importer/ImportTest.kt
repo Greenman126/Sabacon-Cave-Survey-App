@@ -402,6 +402,39 @@ class ImportTest {
         assertTrue(imp.notes.any { "sketches" in it })
     }
 
+    /** A comment of several lines runs over several lines of survey.sql; it used to lose the shot, or the date and declination. */
+    @Test
+    fun aTopoDroidCommentOfSeveralLinesLosesNothing() {
+        fun row(id: Int, from: String, to: String, d: Double, comment: String, leg: Int = 0, status: Int = 0) =
+            "INSERT into shots values( 1, $id, \"$from\", \"$to\", $d, 40.00, -5.00, 0.00, 1.00, 1.00, 60.00, 1, 0, $leg, $status, \"$comment\", 0, 0, 0, 0.00, \"\", 0 );\n"
+        fun zip(sql: String): ByteArray {
+            val out = ByteArrayOutputStream()
+            ZipOutputStream(out).use { z ->
+                z.putNextEntry(ZipEntry("manifest")); z.write("6.2.80 680280\n55\nUpper\n2026.12.21\n".toByteArray()); z.closeEntry()
+                z.putNextEntry(ZipEntry("survey.sql")); z.write(sql.toByteArray()); z.closeEntry()
+            }
+            return out.toByteArray()
+        }
+        val details = "INSERT into surveys values( 1, \"Upper\", \"2026.12.21\", \"Sam\", 2.5000, \"wet crawl (tight)\nthen a pitch\n\", \"0\", 0 );\n"
+        val whole = SurveyImport.read("U.zip", zip(details + row(1, "0", "1", 7.0, "loose\nrock") + row(2, "1", "2", 8.0, ""))).surveys.single()
+        assertEquals(LocalDate.parse("2026-12-21"), whole.info.date)
+        assertEquals(2.5, whole.info.declination)
+        assertTrue(whole.info.comment.startsWith("wet crawl (tight)\nthen a pitch"), whole.info.comment)
+        assertEquals(listOf("0" to "1", "1" to "2"), whole.shots.map { it.from to it.to })
+        assertEquals("loose\nrock", whole.shots[0].comment)
+        assertTrue(whole.notes.none { "couldn't be read" in it }, whole.notes.toString())
+
+        // A shot cut short is counted, and takes no other with it.
+        val cut = SurveyImport.read("U.zip", zip(details + "INSERT into shots values( 1, 1, \"0\", \"1\n" + row(2, "1", "2", 8.0, ""))).surveys.single()
+        assertEquals(listOf("1" to "2"), cut.shots.map { it.from to it.to })
+        assertTrue(cut.notes.any { it.startsWith("1 shot couldn't be read") }, cut.notes.toString())
+
+        // What is left of a deleted leg isn't averaged into the leg before it.
+        val after = SurveyImport.read("U.zip", zip(details + row(1, "0", "1", 7.0, "") + row(2, "1", "2", 8.0, "", status = 1) + row(3, "", "", 8.1, "", leg = 1))).surveys.single()
+        assertEquals(1, after.shots.size)
+        assertTrue(after.notes.any { "no station" in it }, after.notes.toString())
+    }
+
     /** A TopoDroid archive written with TopoDroid's own line formats (DataHelper.dumpToFile). */
     private fun topoDroidZip(): ByteArray {
         val esc = '\u001b'
