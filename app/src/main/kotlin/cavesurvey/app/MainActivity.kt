@@ -7,6 +7,7 @@ import cavesurvey.app.instrument.BluetoothAsker
 import cavesurvey.core.formats.AppName
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
 import android.provider.Settings
 import android.content.pm.ActivityInfo
@@ -135,6 +136,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         model.instrument.asker = bluetoothAsker
+        // The volume keys set how loud a saved shot sounds.
+        volumeControlStream = AudioManager.STREAM_MUSIC
         allowSideways = app.allowSideways
         look = app.look
         Field.look = look
