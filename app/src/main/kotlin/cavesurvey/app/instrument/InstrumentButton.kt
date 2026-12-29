@@ -161,11 +161,6 @@ fun InstrumentSheet(c: InstrumentController, onDismiss: () -> Unit, remote: Bool
         }
         if (remote) RemoteButtons(c)
         WhenSaved(c.alert)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Go on with the screen off", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = Field.muted)
-            ToolButton(if (c.screenOff) "On" else "Off", { c.switchScreenOff(!c.screenOff) }, on = c.screenOff, solid = false)
-        }
-        if (c.practising) BigButton("Practice leg in 8 seconds", { c.practiceLeg(); onDismiss() }, Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
             Spacer(Modifier.weight(1f))
             BigButton("Close", onDismiss)

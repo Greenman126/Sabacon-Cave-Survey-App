@@ -44,29 +44,15 @@ stays free of libraries and every test runs on any computer.
 
 ## Told without looking
 
-Once a reading is on disk the app buzzes and sounds, so nobody has to look at the screen: one short
-for a shot, a short and a long one (two rising notes) when it completes a leg, and several low ones
-when a reading arrived but couldn't be saved yet. A reading the survey already had says nothing, and
-shots sent all at once from the instrument's memory give one cue, not a dozen (`CueGate`). Both are
-switched on the sheet the instrument button opens, and both start on. The buzz goes out as an alarm,
-since Android drops an ordinary one from an app that isn't on the screen; the sound is at the media volume.
-Code: `ShotCue` in `lib/live-shots`, `ShotAlert` in the app. It runs on its own thread after the save,
-so it can't hold up or lose a shot. How well it is felt through a case and gloves needs a real try.
-
-## With the screen off
-
-While an instrument is linked the app shows a quiet notification with the last shot on it, and Android
-then leaves it running with the screen off or another app in front (`InstrumentService`, a foreground service of the
-connected device kind). It keeps the processor awake while the instrument is connected, and for 20
-minutes after it goes out of range, so a shot reaches the disk and the link is tried again. That uses
-some battery: how much has to be measured on a real tablet. **Go on with the screen off** on the instrument
-sheet switches it off. The service saves nothing itself; the driver and the survey work as they do without it.
-
-If the app's window is swiped away while an instrument is linked, opening it again comes back to the
-open survey. Starting over would open its files a second time while shots still go into the first.
-
-To try it without an instrument, connect the Practice BRIC4 and press **Practice leg in 8 seconds**,
-then turn the screen off and wait for the buzz.
+Once a reading is on disk the app buzzes, so nobody has to look at the screen: one short for a shot,
+a short and a long one when it completes a leg, and several when a reading arrived but couldn't be
+saved yet. A sound that says the same (one note, two rising, three low) can be switched on. A reading
+the survey already had says nothing, and shots sent all at once from the instrument's memory give one
+cue, not a dozen (`CueGate`). Both switches are on the sheet the instrument button opens; the buzz
+starts on, the sound off. The buzz goes out as an alarm, since Android drops an ordinary one from an
+app that isn't on the screen; the sound is at the media volume. Code: `ShotCue` in `lib/live-shots`,
+`ShotAlert` in the app. It runs on its own thread after the save, so it can't hold up or lose a shot.
+How well it is felt through a case and gloves needs a real try.
 
 ## The BRIC4 protocol
 

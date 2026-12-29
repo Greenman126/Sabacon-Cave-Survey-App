@@ -266,6 +266,44 @@ class CavernTest {
         assertTrue(r.millis < 30_000, "took ${r.millis} ms")
     }
 
+    /** A new survey, or one with only splays or excluded legs so far, has nothing wrong with it. */
+    @Test
+    fun aSurveyWithNoLegsYetIsNotAnError() {
+        needCavern()
+        val splay = shot("1", null, 3.0, 40.0, 0.0)
+        val excluded = shot("1", "2", 3.0, 40.0, 0.0, setOf(ShotFlag.EXCLUDED))
+        for (shots in listOf(emptyList(), listOf(splay), listOf(splay, excluded))) {
+            val r = cavern().process(info, shots)
+            assertTrue("No survey data" in r.log, r.log)
+            assertTrue(r.noLegs, r.log)
+            assertEquals(emptyList(), r.errors)
+            assertNull(r.problem)
+            assertFalse(r.processed)
+            assertEquals("${SimpleTraverse.METHOD}; no legs yet", CavernLayout(r).layout(info, shots).method)
+        }
+        val r = cavern().process(info, listOf(shot("1", "2", 3.0, 40.0, 0.0)))
+        assertTrue(r.processed)
+        assertFalse(r.noLegs)
+    }
+
+    @Test
+    fun aRealErrorStillShowsWithOrWithoutLegs() {
+        needCavern()
+        // The only leg goes from a station to itself, so cavern has no survey data here either.
+        val same = shot("7", "7", 3.0, 40.0, 0.0)
+        val r = cavern().process(info, listOf(same))
+        assertFalse(r.noLegs)
+        assertTrue(r.errors.any { it.shotId == same.id && "same station" in it.text }, r.errors.toString())
+        // An error of another kind, or a crash, isn't hidden by the survey being empty.
+        val other = cavern(executable = fakeCavern("echo 'survey.svx:3: error: Something else'; echo 'cavern: error: No survey data'; exit 1"))
+            .process(info, emptyList())
+        assertFalse(other.noLegs)
+        assertTrue(other.errors.any { it.text == "Something else" })
+        val crash = cavern(executable = fakeCavern("kill -SEGV $$")).process(info, emptyList())
+        assertFalse(crash.noLegs)
+        assertNotNull(crash.problem)
+    }
+
     @Test
     fun aMissingProgramIsReportedNotThrown() {
         val r = cavern(executable = File("/nonexistent/cavern")).process(info, loop())

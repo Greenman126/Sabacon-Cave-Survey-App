@@ -186,17 +186,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (needsStart(savedInstanceState == null)) {
+        if (savedInstanceState == null || model.screen == Screen.Loading) {
             if (needsStoragePermission()) model.needPermission() else model.start()
         }
     }
-
-    /**
-     * Whether to check the folders and show the survey list. Not when a survey is open: an instrument keeps the app
-     * running after its window is swiped away, and opening the window again must come back to that survey. Starting over
-     * would open its files a second time while shots still go into the first.
-     */
-    private fun needsStart(fresh: Boolean) = model.survey == null && (fresh || model.screen == Screen.Loading)
 
     override fun onDestroy() {
         if (model.instrument.asker === bluetoothAsker) model.instrument.asker = null

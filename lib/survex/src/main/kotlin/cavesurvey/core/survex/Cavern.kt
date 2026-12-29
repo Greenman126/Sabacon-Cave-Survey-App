@@ -171,6 +171,11 @@ data class SurvexResult(
     val millis: Long,
     /** Whether cavern was given legs only; see [Cavern.legsOnly]. */
     val legsOnly: Boolean,
+    /**
+     * True when there was nothing to work out: no shot of the survey, as in a new one, was a leg
+     * for cavern. It calls that an error ("No survey data"); here it isn't one, and isn't listed.
+     */
+    val noLegs: Boolean = false,
 ) {
     val errors get() = messages.filter { it.level == CavernMessage.Level.ERROR }
     val warnings get() = messages.filter { it.level == CavernMessage.Level.WARNING }
@@ -203,6 +208,9 @@ data class SurvexResult(
 
         fun failed(svx: String, why: String) = unavailable(svx, why)
 
+        /** What cavern says, in the messages the app comes with, about a survey with no legs. */
+        private const val NO_DATA = "No survey data"
+
         private val summaryStarts = listOf(
             "Survey contains", "There is", "There are", "Survey has", "Total length", "Total plan length",
             "Total vertical length", "Vertical range", "North-South range", "East-West range",
@@ -222,9 +230,13 @@ data class SurvexResult(
             fun plain(text: String) = labelPattern.replace(text) { mr ->
                 svx.stationNames[mr.groupValues[1]] ?: mr.groupValues[1]
             }
-            val messages = CavernReport.messages(log, Cavern.SVX).map { m ->
+            val all = CavernReport.messages(log, Cavern.SVX).map { m ->
                 SurvexMessage(m.level, plain(m.text), m.line, m.line?.let { svx.shotLines[it] })
             }
+            // Only when it is all cavern had to say: any other error, or a crash, is still shown.
+            val noLegs = svx.shotLines.isEmpty() && img == null && !timedOut &&
+                all.filter { it.level == CavernMessage.Level.ERROR }.map { it.text } == listOf(NO_DATA)
+            val messages = if (noLegs) all.filter { it.level != CavernMessage.Level.ERROR } else all
             val stations = LinkedHashMap<String, Img3d.Point>()
             var fixed: String? = null
             for (st in img?.stations.orEmpty()) {
@@ -243,6 +255,7 @@ data class SurvexResult(
                 .filter { l -> summaryStarts.any { l.startsWith(it) } && "anonymous station" !in l }
                 .map { plain(it) }
             val problem = when {
+                noLegs -> null
                 timedOut -> "Survex took too long and was stopped."
                 img == null && exit == 0 -> "Survex finished but its results could not be read."
                 img == null && messages.none { it.level == CavernMessage.Level.ERROR } ->
@@ -250,7 +263,7 @@ data class SurvexResult(
                 else -> null
             }
             return SurvexResult(svx.text, img != null, problem, stations, fixed, loops, messages, summary,
-                log, exit, timedOut, millis, legsOnly)
+                log, exit, timedOut, millis, legsOnly, noLegs)
         }
     }
 }

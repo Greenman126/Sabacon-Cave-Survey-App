@@ -24,7 +24,7 @@ import java.nio.file.Files
 import java.time.LocalDate
 import kotlin.math.abs
 
-/** A saved shot buzzes and sounds, a leg differently from a shot, and only while they are switched on. */
+/** A saved shot buzzes, a leg differently from a shot, and only while it is switched on. The sound is there to switch on. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class ShotAlertTest {
@@ -48,6 +48,7 @@ class ShotAlertTest {
     @Test
     fun aShotBuzzesShortAndALegBuzzesLong() {
         val m = connected()
+        assertTrue("it buzzes from the start", m.instrument.alert.buzz); assertTrue("and makes no sound", !m.instrument.alert.sound)
         m.instrument.send(Command.SHOT)
         waitFor("one shot, one short buzz") { m.survey!!.shots.size == 1 && vibrator.pattern?.contentEquals(CueShape.buzz(ShotCue.SHOT)) == true }
         m.instrument.send(Command.SHOT); m.instrument.send(Command.SHOT)
@@ -59,13 +60,13 @@ class ShotAlertTest {
     @Test
     fun switchedOffItStaysOffAndTheShotIsStillSaved() {
         val m = connected()
-        m.instrument.alert.switchBuzz(false); m.instrument.alert.switchSound(false)
+        m.instrument.alert.switchBuzz(false)
         m.instrument.send(Command.SHOT)
         waitFor("the shot is saved all the same") { m.survey!!.shots.size == 1 }
         Thread.sleep(100)
         assertEquals("nothing buzzed", null, vibrator.pattern)
         assertTrue("it is remembered", !cavesurvey.app.instrument.ShotAlert(app).buzz)
-        m.instrument.alert.switchBuzz(true); m.instrument.alert.switchSound(true)
+        m.instrument.alert.switchBuzz(true)
         m.instrument.disconnect()
     }
 

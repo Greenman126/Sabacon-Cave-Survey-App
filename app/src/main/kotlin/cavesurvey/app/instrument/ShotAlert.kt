@@ -68,7 +68,8 @@ class ShotAlert(private val context: Context) {
 
     var buzz by mutableStateOf(prefs.getBoolean("alert_buzz", true))
         private set
-    var sound by mutableStateOf(prefs.getBoolean("alert_sound", true))
+    /** Off until it is switched on: the buzz is enough for whoever holds the phone, and it keeps the cave quiet. */
+    var sound by mutableStateOf(prefs.getBoolean("alert_sound", false))
         private set
 
     private val vibrator get() = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
