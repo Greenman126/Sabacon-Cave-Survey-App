@@ -12,8 +12,11 @@ import cavesurvey.core.formats.ExportData
 import cavesurvey.core.formats.WallsExport
 import cavesurvey.core.sheet.SurveySheet
 
-/** The export formats, with the file each one makes. Sketch formats need a drawn sketch. */
-enum class ExportFormat(val label: String, val extension: String, val mimeType: String, val note: String, val sketch: Boolean = false) {
+/**
+ * The export formats, with the file each one makes. Sketch formats need a drawn sketch, except the ones made as a [picture]:
+ * those show the stations and splays alone when nothing is drawn, and need a [PictureMaker].
+ */
+enum class ExportFormat(val label: String, val extension: String, val mimeType: String, val note: String, val sketch: Boolean = false, val picture: Boolean = false) {
     CSV("Spreadsheet (CSV)", "csv", "text/csv", "Every shot as taken, splays included"),
     SURVEX("Survex", "svx", "text/plain", "Every shot, for Survex, Aven and TopoDroid"),
     WALLS("Walls", "srv", "text/plain", "Legs averaged with backsights, LRUD, and splays as wall shots"),
@@ -21,6 +24,7 @@ enum class ExportFormat(val label: String, val extension: String, val mimeType: 
     SHEET("Survey sheet (PDF)", "pdf", "application/pdf", "Letter pages like a paper survey sheet; no splays"),
     SKETCH_PDF("Sketches (PDF)", "pdf", "application/pdf", "Plan and profile on letter pages at the drawing scale, with grid and scale bar", sketch = true),
     SKETCH_SVG("Sketches (SVG)", "svg", "image/svg+xml", "Plan and profile at true scale, for finishing in Inkscape or Illustrator", sketch = true),
+    PICTURE("Map picture (PNG)", "png", "image/png", "Each view as a picture to send: name, date, scale bar and north", sketch = true, picture = true),
 }
 
 /** Makes export files from a survey's current shots. */
@@ -36,19 +40,23 @@ object SurveyExport {
         ExportFormat.WALLS -> windows(WallsExport.write(ExportData(info, shots, lruds), appVersion))
         ExportFormat.COMPASS -> windows(CompassExport.write(ExportData(info, shots, lruds), appVersion))
         ExportFormat.SHEET -> SurveySheet.write(ExportData(info, shots, lruds), appVersion)
-        ExportFormat.SKETCH_PDF, ExportFormat.SKETCH_SVG -> throw IllegalArgumentException("sketch formats are made by sketchFiles")
+        ExportFormat.SKETCH_PDF, ExportFormat.SKETCH_SVG, ExportFormat.PICTURE -> throw IllegalArgumentException("sketch formats are made by sketchFiles")
     }
 
     /**
      * The sketch files: one PDF with every view's pages, or one SVG per view. Nothing when no
      * view has anything drawn.
      */
-    fun sketchFiles(format: ExportFormat, info: SurveyInfo, sketches: List<SketchDrawing>, appVersion: String): List<Pair<String, ByteArray>> {
+    fun sketchFiles(format: ExportFormat, info: SurveyInfo, sketches: List<SketchDrawing>, appVersion: String,
+                    pictures: PictureMaker? = null): List<Pair<String, ByteArray>> {
         if (sketches.isEmpty()) return emptyList()
+        fun word(d: SketchDrawing) = if (d.view == cavesurvey.core.sketch.SketchView.PROJECTED) "projected profile" else d.view.word
+        if (format.picture && pictures == null) throw IllegalArgumentException("$format needs something to draw with")
         return when (format) {
+            ExportFormat.PICTURE -> sketches.map { fileName(format, info, word(it)) to pictures!!.png(MapPicture.page(it, info, appVersion)) }
             ExportFormat.SKETCH_PDF -> listOf(fileName(format, info, "sketches") to SketchPdf.write(sketches, info, appVersion))
             ExportFormat.SKETCH_SVG -> sketches.map {
-                fileName(format, info, if (it.view == cavesurvey.core.sketch.SketchView.PROJECTED) "projected profile" else it.view.word) to SketchSvgExport.write(it, info, appVersion).toByteArray(Charsets.UTF_8)
+                fileName(format, info, word(it)) to SketchSvgExport.write(it, info, appVersion).toByteArray(Charsets.UTF_8)
             }
             else -> throw IllegalArgumentException("$format is not a sketch format")
         }
@@ -66,15 +74,16 @@ object SurveyExport {
 
     /**
      * Writes the chosen formats into the survey folder's `export` folder, each safely (a full
-     * new copy, then a rename), and returns the files.
+     * new copy, then a rename), and returns the files. [maps] are what the picture formats show: the
+     * sketches, or the bare centreline when there are none ([SketchDrawing.bare]).
      */
     fun writeAll(surveyFolder: File, formats: Collection<ExportFormat>, info: SurveyInfo, shots: List<Shot>,
                  appVersion: String, sketches: List<SketchDrawing> = emptyList(),
-                 lruds: Map<String, Lrud> = emptyMap()): List<File> {
+                 lruds: Map<String, Lrud> = emptyMap(), maps: List<SketchDrawing> = sketches, pictures: PictureMaker? = null): List<File> {
         val dir = File(surveyFolder, FOLDER)
         dir.mkdirs()
         return formats.flatMap { f ->
-            val made = if (f.sketch) sketchFiles(f, info, sketches, appVersion)
+            val made = if (f.sketch) sketchFiles(f, info, if (f.picture) maps else sketches, appVersion, pictures)
             else listOf(fileName(f, info) to bytes(f, info, shots, appVersion, lruds))
             made.map { (name, bytes) -> File(dir, name).also { Durable.replace(it, bytes) } }
         }

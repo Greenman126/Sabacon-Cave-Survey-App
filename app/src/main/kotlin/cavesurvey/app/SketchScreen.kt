@@ -438,7 +438,7 @@ private class ScreenItem(val marks: List<ScreenMark>, val box: PageBox?, val has
     fun shows(seen: PageBox): Boolean = box != null && box.intersects(seen)
 }
 
-private fun composePath(p: Path2, k: Float = CM): Path {
+internal fun composePath(p: Path2, k: Float = CM): Path {
     val out = Path()
     for (s in p.segs) when (s) {
         is Seg.MoveTo -> out.moveTo(s.p.x.toFloat() * k, s.p.y.toFloat() * k)
@@ -1138,6 +1138,7 @@ private fun RadialSketch(model: AppModel, session: SketchSession, ui: SketchUi, 
     val ring = ui.ring
     val now = session.library.get(ui.slot.kind, ui.slot.thName)
     val symbol: @Composable (Dp) -> Unit = { w -> if (now != null) SymbolIcon(now, session.renderer, Modifier.size(width = w, height = w * 0.59f)) else Text("?") }
+    val share = rememberPictureShare(model, session.view) { session.notice = it }
     // A panel over the drawing has the corners to itself, and so has the Survex banner where there is little height.
     val pucks = if (ui.panel != null) emptyList() else listOf(
         Puck(TOOLS_RING, left = true, "Tools: ${ui.mode.label}", on = ui.mode != SketchMode.DRAW) {
@@ -1150,7 +1151,7 @@ private fun RadialSketch(model: AppModel, session: SketchSession, ui: SketchUi, 
                 RingLayer(ring, pucks, here = TOOLS_RING, faded = { ui.busy }, rings = { which ->
                     when (which) {
                         SYMBOLS_RING -> symbolsRing(session, ui)
-                        MORE_RING -> moreRing(model, session, ui)
+                        MORE_RING -> moreRing(model, session, ui, share)
                         else -> toolsRing(session, ui, symbol)
                     }
                 }) {
@@ -1231,7 +1232,7 @@ private fun symbolsRing(session: SketchSession, ui: SketchUi): List<RingButton> 
 }
 
 /** What is used now and then: the three views, scraps, settings, and the way to the shot list. */
-private fun moreRing(model: AppModel, session: SketchSession, ui: SketchUi): List<RingButton> = buildList {
+private fun moreRing(model: AppModel, session: SketchSession, ui: SketchUi, share: () -> Unit): List<RingButton> = buildList {
     fun view(at: Spot, v: SketchView, name: String) = add(RingButton(at, viewMenuLabel(v), viewIcon(v), name, on = model.sketchView == v) {
         if (model.sketchView != v) { ui.selected = null; model.sketchView = v }
     })
@@ -1242,6 +1243,8 @@ private fun moreRing(model: AppModel, session: SketchSession, ui: SketchUi): Lis
     add(RingButton(Spot.SW, "Scraps: ${session.nameOf(session.scrap)}", SketchIcons.scraps, "Scraps", on = ui.scrapsOpen) { ui.scrapsOpen = !ui.scrapsOpen })
     add(RingButton(Spot.W, "Shot list", ShotListIcons.shots, "Shots") { model.closeSketch() })
     add(RingButton(Spot.NW, "Paper size", SketchIcons.paper, "Paper") { ui.view.paper() })
+    // Further out: what isn't about the drawing itself.
+    add(RingButton(Spot(1, out = true), "Share this view as a picture", ShotListIcons.export, "Picture", pick = share))
 }
 
 /** The preset: a button showing the one in use, with the others on a menu under it. */
