@@ -153,3 +153,70 @@ Suspected bugs to test in Phase 2 (from reading the code):
 9. BRIC4: a shot half received before the link dropped is never completed on the catch-up.
 10. BLE on Android 12 and older: a write without response is treated as done before Android is ready for the next request.
 11. A screen read waits for a sync or a whole survey.svx write (measured above).
+
+## Phase 2: edge-case and property tests
+
+### Coverage before
+
+Four libraries had no tests of their own: `durable`, `geometry`, `pdf` and `survey-sheet`
+(they were only reached through other libraries' tests), and `survey-formats` had 8.
+
+### Tests added (42, in 10 files)
+
+- `durable/DurableTest`: empty and 200 kB appends, 8 threads appending at once (no line cut
+  into), replace into a missing folder, empty replace, no temporary files left, keeping only the
+  newest backups in order, backups made in the same millisecond, other files and temporary
+  copies ignored.
+- `geometry/GeomPropertyTest` (random inputs against slow answers): segment distance against
+  2,000 samples, `distanceTo` against the flattened polyline, bounds hold every flattened point,
+  `Affine.after` is one map then the other, turns keep distances, `Measure` over zero-length
+  pieces, lengths at 1e-200 and 1e9.
+- `pdf/PdfTest`: 40 random documents with NaN, infinity, huge and negative numbers, brackets,
+  backslashes and non-Latin text: every object is where the xref says, every stream as long as
+  its `/Length`, no "NaN" in the file; font widths.
+- `survey-sheet/SurveySheetEdgeTest`: empty survey, splays only, 400 legs with 40-character
+  names, 100 km legs, -90 and +90 degrees and long comments.
+- `survey-formats/ExportEdgeTest`: bearings just under 360 in Walls, Compass and CSV; a CSV
+  reader round trip of 300 nasty comments (commas, quotes, line breaks, formula starters);
+  18 odd station names in Survex and Walls; zero, huge, 720 degree, NaN and infinite readings
+  in every format, in metres, feet, degrees and grads.
+- `survey-model/BacksightEdgeTest`: backsights named as the next leg, a real leg that turns
+  straight back, the next station after a backsight, empty and deleted surveys, name edge
+  cases, and 5,000 random bearing averages (always 0 to 360 and within the shots' spread).
+- `survey-store/StoreEdgeTest`: reading the shots while another thread holds the survey;
+  6 threads saving, editing and deleting at once, then reopened; an edit line that sets a
+  number to NaN; an empty survey.
+- `sketch/SketchEdgeTest`: a symbol whose leg was deleted; NaN and infinity in six item
+  fields; the quick nearest-item search against measuring every item (40 random sketches,
+  800 taps); point-symbol distance against its definition.
+- `live-shots/BacksightNamingTest`: a close backsight shot with the instrument, a leg that only
+  roughly turns back, a shot the instrument marks as a backsight.
+- `live-shots/Bric4HalfShotTest`: a test link that cuts the BRIC4 link just after a shot's
+  first packet, then the catch-up from the instrument's memory.
+
+### Results: 381 tests, 11 fail, each a real bug
+
+| Test | What it shows |
+|---|---|
+| BacksightNamingTest.aCloseBacksightIsNamedBackAlongTheLeg | A backsight shot with the instrument is named 2 to 3 (a new station) rather than 2 to 1, so Survex and every export put station 3 on top of station 1. |
+| BacksightNamingTest.aShotTheInstrumentMarksAsABacksightUsesTheLooseWindow | Same, when the instrument itself marks the shot as a backsight (Cavway). |
+| BacksightEdgeTest.theNextLegAfterABacksightStartsWhereTheSurveyorIs | After 2 to 3 and its backsight 3 to 2, the next leg is offered as 2 to 4, not 3 to 4. |
+| BacksightEdgeTest.aBacksightNamedAsTheNextLegIsNotAveragedIntoThatLeg | A good backsight shows 45.5 degrees off (a red row), because an older backsight named as that leg was averaged into its foresight. |
+| ExportEdgeTest.aBearingJustUnderNorthIsNeverWrittenAs360 | 359.97 is written as "360.0" in Walls (and "360.00" in Compass and CSV for 359.996). |
+| ExportEdgeTest.extremeNumbersAndNumbersThatAreNotExportCleanly | SvxWriter throws on a shot whose number is NaN (which a bad edit line can give, see below); survey.svx is then never written. |
+| StoreEdgeTest.anEditToANumberThatIsNotOneIsIgnored | An edit line with `az=NaN` or `dist=Infinity` is applied, so the shot's numbers stop being numbers. |
+| StoreEdgeTest.readingTheShotsNeverWaitsForASave | Reading the shot list waits for the survey's lock, which is held through every sync and survey.svx rewrite (up to 0.57 s measured in Phase 1). |
+| SketchEdgeTest.aSymbolWhoseLegWentKeepsItsAngle | A symbol tied to a deleted leg is turned 90 degrees when it is tied to the nearest other leg. |
+| SketchEdgeTest.notANumberInASketchFileIsRefused | `w=NaN` and the like are read, and then every later save of that scrap fails. |
+| Bric4HalfShotTest.aShotCutOffAfterItsFirstPacketIsCompletedFromMemory | A shot cut off after its first packet is never completed: the catch-up's copy is dropped as a repeat, so it keeps no shot number and no roll. |
+
+Suspected in Phase 1 but not testable here: bug 7 (Select drag moves the wrong curve handle),
+bug 8 (the 50th sketch change disappears during the snapshot) and bug 10 (BLE write without
+response on Android 12 and older) are in the Android app, which can't be built on this machine.
+They are fixed in Phase 3 and checked by the app's own tests on GitHub Actions where those
+reach them.
+
+Every other new test passes: the durable writes, geometry, PDF structure, survey sheet, CSV
+round trip, odd station names, 6-thread saving, nearest-item search and bearing averages held
+up. The failing tests are committed failing on purpose, as the record of each bug; Phase 3
+makes them pass without changing them.
