@@ -614,8 +614,6 @@ class AppModel(
     private fun leaveSurvey() {
         // Readings go into the open survey only; the instrument keeps any later ones in memory.
         instrument.disconnect()
-        // Side by side has the way out beside the sketch: left open, it would be the next survey's sketch too.
-        if (sketches.isNotEmpty()) closeSketch()
         val s = survey
         // The sketch may still be open here (Side by side shows it beside the way out). Its files are
         // written first, so the card's copy and the zip have them.
