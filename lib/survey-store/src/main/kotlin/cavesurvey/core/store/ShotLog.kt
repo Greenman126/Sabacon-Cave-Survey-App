@@ -15,6 +15,11 @@ data class LogReadResult(
     /** True when the file did not end with a line break, as after a power cut mid-write. */
     val endsMidLine: Boolean,
     val lineCount: Int,
+    /**
+     * True when whole lines are gone from before one that is there. An entry is never numbered
+     * higher than the line it is on, so one that is has lost lines above it.
+     */
+    val linesGone: Boolean = false,
 ) {
     val maxSeq: Long get() = entries.maxOfOrNull { it.seq } ?: 0L
 }
@@ -54,6 +59,7 @@ class ShotLog(val file: File) {
         val seen = HashSet<Int>()
         var start = 0
         var lineNo = 0
+        var linesGone = false
         val endsMidLine = bytes.isNotEmpty() && bytes.last() != '\n'.code.toByte()
         while (start < bytes.size) {
             var end = start
@@ -74,6 +80,7 @@ class ShotLog(val file: File) {
             }
             try {
                 val e = LogEntry.parse(body)
+                if (e.seq > lineNo) linesGone = true
                 val first = bySeq.putIfAbsent(e.seq, e)
                 if (first == null) entries += e
                 else if (first != e) damaged += DamagedLine(lineNo, "repeated entry number ${e.seq}", preview(line))
@@ -81,7 +88,7 @@ class ShotLog(val file: File) {
                 damaged += DamagedLine(lineNo, ex.message ?: "unreadable", preview(line))
             }
         }
-        return LogReadResult(entries, damaged.filter { it.lineNumber !in seen }, endsMidLine, lineNo)
+        return LogReadResult(entries, damaged.filter { it.lineNumber !in seen }, endsMidLine, lineNo, linesGone)
     }
 
     /**

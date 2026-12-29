@@ -52,7 +52,8 @@ holds up saving a shot and can't change the tablet's copy. Only changed files ar
 
 The tablet's own `backups/` folder (older copies and zips) is not copied. A computer can read
 the card directly: `survey.svx` opens in Survex and the sketches' SVG files in a browser. If a
-`shots.log.more` is there, its lines belong at the end of `shots.log`; **Restore** puts them there.
+`shots.log.more` is there, its lines belong at the end of `shots.log`; **Restore** puts them there, and brings them
+back even when `shots.log` itself was deleted from the card.
 
 ## Keeping the card copy whole
 

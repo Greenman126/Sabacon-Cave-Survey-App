@@ -434,7 +434,7 @@ class CardBackup(private val card: CardFolder, private val clock: Clock = Clock.
         for (d in card.dirs("")) {
             if (d.startsWith(".")) continue
             val names = resolvedFiles(d)
-            if (SurveyFolder.LOG !in names && SurveyInfoFile.NAME !in names) continue
+            if (SurveyFolder.LOG !in names && SurveyInfoFile.NAME !in names && MORE !in names) continue
             val info = runCatching { readResolved("$d/${SurveyInfoFile.NAME}")?.let { SurveyInfo.parse(it) } }.getOrNull()
             val m = runCatching { readResolved("$d/$MANIFEST")?.let { Manifest.parse(it) } }.getOrNull()
             val readings = runCatching { readLog(d)?.let { countReadings(it) } }.getOrNull() ?: 0
@@ -486,7 +486,8 @@ class CardBackup(private val card: CardFolder, private val clock: Clock = Clock.
      */
     fun restore(dir: String, root: File): File {
         card.problem()?.let { throw CardException(it) }
-        val files = resolvedFiles(dir).keys - MORE
+        // With shots.log deleted from the card, the newest shots are still in the file beside it.
+        val files = resolvedFiles(dir).keys.let { if (MORE in it) it - MORE + SurveyFolder.LOG else it }
         if (SurveyFolder.LOG !in files && SurveyInfoFile.NAME !in files) throw IOException("$dir on the card holds no survey")
         root.mkdirs()
         val staging = File(root, STAGING)

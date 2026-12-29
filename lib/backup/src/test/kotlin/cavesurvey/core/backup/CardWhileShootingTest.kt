@@ -89,6 +89,23 @@ class CardWhileShootingTest {
         assertTrue(card.ops.isEmpty(), "nothing changed, nothing written: ${card.ops}")
     }
 
+    /** Someone tidying the card on a computer deletes shots.log: what the file beside it holds still comes back. */
+    @Test
+    fun theNewestShotsComeBackEvenWithoutTheLongFile() {
+        long()
+        val backup = CardBackup(card, clock)
+        done(backup.backup(survey.folder))
+        shoot(3)
+        done(backup.backup(survey.folder, whole = false))
+        assertTrue(File(onCard, SurveyFolder.LOG).delete())
+        val back = CardBackup(card, clock)
+        assertEquals(3, back.list().single().readings)
+        val lib = SurveyLibrary(tmp("other-tablet"))
+        val opened = lib.open(back.restore("Long-Cave", lib.root))
+        assertEquals(survey.shots.takeLast(3), opened.shots)
+        assertFalse(opened.check.isClean, "it says the others are only in survey.svx")
+    }
+
     @Test
     fun everyShotReachesTheCardAtTheNextLook() {
         long()

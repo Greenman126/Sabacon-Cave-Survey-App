@@ -188,7 +188,7 @@ class SurveyFolder private constructor(
         recompute()
         // The next save rewrites survey.svx from shots.log. Where the log has lost something, keep
         // the copy that may still have it.
-        val lost = if (logMissing || read.damaged.isNotEmpty()) shotsOnlyInSvx(svxFile) else 0
+        val lost = if (logMissing || read.damaged.isNotEmpty() || read.linesGone) shotsOnlyInSvx(svxFile) else 0
         val kept = if (lost > 0) keepSvx(svxFile) else null
         check = SurveyCheck(
             folder = folder,

@@ -8,6 +8,7 @@ import cavesurvey.core.importer.SurveyImport
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -93,5 +94,37 @@ class LostFilesTest {
         val later = SurveyFolder.open(dir)
         assertNull(later.check.svxKept, "nothing more to keep: survey.svx was written again without it")
         assertEquals(1, File(dir, SurveyFolder.BACKUPS).list()!!.count { it.startsWith("survey.svx") })
+    }
+
+    /** As a card gives back that lost its shots.log but not the newest shots beside it. */
+    @Test
+    fun wholeLinesGoneFromTheStartAreNoticed() {
+        val whole = svx.readText()
+        val lines = log.readLines()
+        log.writeText((lines.take(1) + lines.drop(2)).joinToString("\n", postfix = "\n"))
+        val again = SurveyFolder.open(dir)
+        assertEquals(2, again.shots.size)
+        assertEquals(1, again.check.svxShots)
+        assertEquals(whole, again.check.svxKept!!.readText())
+        again.refreshSvxIfStale()
+        assertTrue(SurveyFolder.open(dir).check.isClean, "said once")
+    }
+
+    /** What the check goes by holds for every log the app writes, torn lines, notes and reopening included. */
+    @Test
+    fun noLogTheAppWritesLooksAsIfLinesWereGone() {
+        val rnd = Random(29)
+        var s = SurveyFolder.open(dir)
+        repeat(300) {
+            when (rnd.nextInt(8)) {
+                0 -> log.appendText("torn off part-w")
+                1 -> log.appendText("a damaged line\n")
+                2 -> SurveyFolder.damageSeen(dir)
+                3 -> s.shots.randomOrNull(rnd)?.let { s.delete(it.id) }
+                else -> s.record(ShotKind.SHOT, 5.0, rnd.nextInt(360).toDouble(), 1.0, from = "1")
+            }
+            if (rnd.nextInt(3) == 0) s = SurveyFolder.open(dir)
+            assertFalse(ShotLog(log).read().linesGone, "after step $it")
+        }
     }
 }
