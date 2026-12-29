@@ -1,6 +1,5 @@
 package cavesurvey.app
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
@@ -12,11 +11,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
@@ -107,6 +104,10 @@ fun ShotForm(
         if (a == null || a < 0 || a >= 360) add("Azimuth must be from 0 to 359.99°")
         if (i == null || i < -90 || i > 90) add("Inclination must be from -90 to 90°, with a minus sign for down")
     }
+    val save = {
+        if (errors.isEmpty()) onSave(ShotInput(from.trim(), if (splay) null else to.trim(), d!!, a!!, i!!,
+            comment.trim().ifEmpty { null }, flags))
+    }
     val anyTyped = dist.isNotBlank() || azi.isNotBlank() || inc.isNotBlank()
 
     BoxWithConstraints {
@@ -114,12 +115,13 @@ fun ShotForm(
         val narrow = maxWidth < 560.dp
         val outer = if (narrow) 8.dp else 16.dp
         val inner = if (narrow) 16.dp else 24.dp
-        Column(
-            Modifier.widthIn(max = 760.dp).padding(outer)
-                .background(Field.surface, RoundedCornerShape(14.dp))
-                .verticalScroll(rememberScrollState()).padding(inner),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        FormFrame(Modifier.padding(outer), maxWidth = 760.dp, inner = inner, buttons = {
+            BigButton("Cancel", onDismiss)
+            if (initial != null && !initial.deleted && onDelete != null) BigButton("Delete", onDelete, danger = true)
+            if (initial != null && initial.deleted && onRestore != null) BigButton("Restore", onRestore)
+            Spacer(Modifier.weight(1f))
+            BigButton("Save", save, primary = true, enabled = errors.isEmpty())
+        }) {
             Text(if (initial == null) "Type a shot in" else "Change shot", style = MaterialTheme.typography.titleLarge,
                 color = Field.text)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -143,7 +145,7 @@ fun ShotForm(
                     inclination(Modifier.weight(1f))
                 }
             }
-            InputField("Comment", comment, { comment = it }, Modifier.fillMaxWidth(), number = false)
+            InputField("Comment", comment, { comment = it }, Modifier.fillMaxWidth(), number = false, onDone = save)
             if (initial != null) {
                 val flagChoices = listOf(ShotFlag.DUPLICATE to "Duplicate", ShotFlag.SURFACE to "Surface",
                     ShotFlag.EXCLUDED to "Excluded")
@@ -154,16 +156,6 @@ fun ShotForm(
                 else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { flagChoices.forEach { box(it) } }
             }
             if (anyTyped) for (e in errors) Text(e, color = Field.warnText, style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                BigButton("Cancel", onDismiss)
-                if (initial != null && !initial.deleted && onDelete != null) BigButton("Delete", onDelete, danger = true)
-                if (initial != null && initial.deleted && onRestore != null) BigButton("Restore", onRestore)
-                Spacer(Modifier.weight(1f))
-                BigButton("Save", {
-                    onSave(ShotInput(from.trim(), if (splay) null else to.trim(), d!!, a!!, i!!,
-                        comment.trim().ifEmpty { null }, flags))
-                }, primary = true, enabled = errors.isEmpty())
-            }
         }
     }
 }
@@ -206,14 +198,17 @@ fun addSignedFlag(info: EditorInfo) {
 @Composable
 private fun InputField(
     label: String, value: String, onChange: (String) -> Unit, modifier: Modifier,
-    number: Boolean = true, enabled: Boolean = true, placeholder: String? = null,
+    number: Boolean = true, enabled: Boolean = true, placeholder: String? = null, onDone: (() -> Unit)? = null,
 ) {
     OutlinedTextField(
         value = value, onValueChange = onChange, modifier = modifier.heightIn(min = Field.touch),
         label = { Text(label, maxLines = 1) }, singleLine = true, enabled = enabled,
         placeholder = placeholder?.let { { Text(it, maxLines = 1) } },
         textStyle = MaterialTheme.typography.bodyLarge,
-        keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text),
+        // The keyboard's own key goes from one field to the next, and from the last one saves the shot.
+        keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text,
+            imeAction = if (onDone == null) ImeAction.Next else ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
     )
 }
 

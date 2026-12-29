@@ -350,6 +350,11 @@ fun SurveyList(
 
 @Composable
 fun NewSurveyDialog(onDismiss: () -> Unit, onCreate: (SurveyInfo) -> Unit) {
+    Dialog(onDismissRequest = onDismiss) { NewSurveyForm(onDismiss, onCreate) }
+}
+
+@Composable
+fun NewSurveyForm(onDismiss: () -> Unit, onCreate: (SurveyInfo) -> Unit) {
     var name by remember { mutableStateOf("") }
     var cave by remember { mutableStateOf("") }
     var team by remember { mutableStateOf("") }
@@ -358,44 +363,38 @@ fun NewSurveyDialog(onDismiss: () -> Unit, onCreate: (SurveyInfo) -> Unit) {
     var unit by remember { mutableStateOf(Lengths.NEW_SURVEY_UNIT) }
     val decl = declination.replace(',', '.').toDoubleOrNull()
     val ok = name.isNotBlank() && (declination.isBlank() || (decl != null && decl in -90.0..90.0))
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.widthIn(max = 640.dp).fillMaxWidth().background(Field.surface, RoundedCornerShape(20.dp))
-                .verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("New survey", style = MaterialTheme.typography.titleLarge, color = Field.text)
-            OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(cave, { cave = it }, label = { Text("Cave") }, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(team, { team = it }, label = { Text("Team, separated by commas") }, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(sketcher, { sketcher = it }, label = { Text("Sketcher") }, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(declination, { declination = it }, label = { Text("Declination in degrees (optional)") },
-                singleLine = true, textStyle = MaterialTheme.typography.bodyLarge,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text), modifier = Modifier.fillMaxWidth())
-            // Shots are typed and saved in this unit, and survey.svx tells Survex the same.
-            Text("Tape readings in", style = MaterialTheme.typography.labelLarge, color = Field.muted)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                for ((choice, label) in listOf(Lengths.FEET to "Feet", Lengths.METRES to "Metres")) {
-                    Row(
-                        Modifier.heightIn(min = Field.touch).clickable { unit = choice }.padding(end = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(unit == choice, { unit = choice },
-                            colors = RadioButtonDefaults.colors(selectedColor = Field.accent))
-                        Text(label, style = MaterialTheme.typography.bodyLarge, color = Field.text)
-                    }
+    FormFrame(maxWidth = 640.dp, inner = 24.dp, gap = 12.dp, buttons = {
+        BigButton("Cancel", onDismiss)
+        Spacer(Modifier.weight(1f))
+        BigButton("Create", {
+            onCreate(SurveyInfo(name = name.trim(), team = team.trim(), declination = decl, lengthUnit = unit,
+                cave = cave.trim(), sketcher = sketcher.trim()))
+        }, primary = true, enabled = ok)
+    }) {
+        Text("New survey", style = MaterialTheme.typography.titleLarge, color = Field.text)
+        OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(cave, { cave = it }, label = { Text("Cave") }, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(team, { team = it }, label = { Text("Team, separated by commas") }, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(sketcher, { sketcher = it }, label = { Text("Sketcher") }, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(declination, { declination = it }, label = { Text("Declination in degrees (optional)") },
+            singleLine = true, textStyle = MaterialTheme.typography.bodyLarge,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text), modifier = Modifier.fillMaxWidth())
+        // Shots are typed and saved in this unit, and survey.svx tells Survex the same.
+        Text("Tape readings in", style = MaterialTheme.typography.labelLarge, color = Field.muted)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for ((choice, label) in listOf(Lengths.FEET to "Feet", Lengths.METRES to "Metres")) {
+                Row(
+                    Modifier.heightIn(min = Field.touch).clickable { unit = choice }.padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(unit == choice, { unit = choice },
+                        colors = RadioButtonDefaults.colors(selectedColor = Field.accent))
+                    Text(label, style = MaterialTheme.typography.bodyLarge, color = Field.text)
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                BigButton("Cancel", onDismiss)
-                BigButton("Create", {
-                    onCreate(SurveyInfo(name = name.trim(), team = team.trim(), declination = decl, lengthUnit = unit,
-                        cave = cave.trim(), sketcher = sketcher.trim()))
-                }, primary = true, enabled = ok)
             }
         }
     }

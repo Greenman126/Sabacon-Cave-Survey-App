@@ -390,8 +390,6 @@ fun ShotTable(model: AppModel, view: ShotView, dialogs: ShotDialogs, modifier: M
         }
         out
     }
-    // Go to the newest shot when one arrives; an edit or a delete leaves the list where it is.
-    LaunchedEffect(facts.shots, showSplays) { if (lines.isNotEmpty()) state.scrollToItem(lines.size - 1) }
     BoxWithConstraints(modifier) { CompositionLocalProvider(LocalFit provides tableFit(view.shots, facts, maxWidth, wide)) { Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
             // The headings stay small in every look: they are read once, the numbers all day.
@@ -412,6 +410,9 @@ fun ShotTable(model: AppModel, view: ShotView, dialogs: ShotDialogs, modifier: M
             Text("Only splays so far, and they are hidden. Tap the splay button at the top to show them.", Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyLarge, color = Field.muted)
         }
+        // Go to the newest shot when one arrives; an edit or a delete leaves the list where it is. In here
+        // with the list, not above: outside, it would run before the list had the new shot to go to.
+        LaunchedEffect(facts.shots, showSplays) { if (lines.isNotEmpty()) state.scrollToItem(lines.size - 1) }
         LazyColumn(Modifier.fillMaxSize(), state = state) {
             items(lines, key = { it.key }, contentType = { line -> if (line is TableLine.Row) line.row::class else line::class }) { line ->
                 when (line) {

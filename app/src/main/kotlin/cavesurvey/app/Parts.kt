@@ -22,6 +22,11 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -190,6 +195,32 @@ fun NextLeg(view: ShotView, modifier: Modifier = Modifier) {
     val (from, to) = view.facts.next
     Text(if (from.isEmpty()) "" else "Next  $from → $to", modifier, style = MaterialTheme.typography.titleMedium,
         color = Field.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/**
+ * A form in a dialog: what is typed scrolls, and the buttons under it stay in sight, also while
+ * the keyboard covers half the screen. Where that leaves hardly any room (a phone sideways with
+ * its keyboard up) the buttons scroll with the rest.
+ */
+@Composable
+fun FormFrame(
+    modifier: Modifier = Modifier, maxWidth: Dp, inner: Dp = 20.dp, gap: Dp = 10.dp,
+    buttons: @Composable RowScope.() -> Unit, content: @Composable ColumnScope.() -> Unit,
+) {
+    BoxWithConstraints(modifier) {
+        val pinned = this.maxHeight >= 300.dp
+        val row: @Composable () -> Unit = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, content = buttons)
+        }
+        Column(Modifier.widthIn(max = maxWidth).fillMaxWidth().background(Field.surface, RoundedCornerShape(Field.corner + 4.dp)).padding(inner),
+            verticalArrangement = Arrangement.spacedBy(gap)) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
+                content()
+                if (!pinned) row()
+            }
+            if (pinned) row()
+        }
+    }
 }
 
 /** A panel that floats over a drawing. */

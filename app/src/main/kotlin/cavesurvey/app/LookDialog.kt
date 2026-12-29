@@ -12,10 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,11 +29,10 @@ fun LookDialog(onPick: (Look) -> Unit, onDismiss: () -> Unit) {
 
 @Composable
 fun LookPanel(onPick: (Look) -> Unit, onDismiss: () -> Unit) {
-    Column(
-        Modifier.widthIn(max = 520.dp).fillMaxWidth().background(Field.surface, RoundedCornerShape(20.dp))
-            .verticalScroll(rememberScrollState()).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    FormFrame(maxWidth = 520.dp, inner = 18.dp, gap = 8.dp, buttons = {
+        Spacer(Modifier.weight(1f))
+        BigButton("Close", onDismiss)
+    }) {
         Text("Look", style = MaterialTheme.typography.titleLarge, color = Field.text)
         for (look in Looks.all) {
             val on = Field.look.id == look.id
@@ -58,6 +54,5 @@ fun LookPanel(onPick: (Look) -> Unit, onDismiss: () -> Unit) {
                 }
             }
         }
-        BigButton("Close", onDismiss, Modifier.align(Alignment.End))
     }
 }

@@ -1,16 +1,8 @@
 package cavesurvey.app
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -44,12 +36,14 @@ fun DetailsForm(info: SurveyInfo, onDismiss: () -> Unit, onSave: (SurveyInfo) ->
     var team by remember { mutableStateOf(info.team) }
     var sketcher by remember { mutableStateOf(info.sketcher) }
     var comment by remember { mutableStateOf(info.comment) }
-    Column(
-        Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth()
-            .background(Field.surface, RoundedCornerShape(Field.corner))
-            .verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    FormFrame(Modifier.padding(12.dp), maxWidth = 560.dp, inner = 16.dp, buttons = {
+        BigButton("Cancel", onDismiss)
+        Spacer(Modifier.weight(1f))
+        BigButton("Save", {
+            onSave(info.copy(name = name.trim(), cave = cave.trim(), team = team.trim(), sketcher = sketcher.trim(),
+                comment = comment.trim()))
+        }, primary = true, enabled = name.isNotBlank())
+    }) {
         Text("Survey details", style = MaterialTheme.typography.titleLarge, color = Field.text)
         OutlinedTextField(name, { name = it }, label = { Text("Survey name") }, singleLine = true,
             isError = name.isBlank(), textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
@@ -64,13 +58,5 @@ fun DetailsForm(info: SurveyInfo, onDismiss: () -> Unit, onSave: (SurveyInfo) ->
             textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
         Text("These go on the survey sheet and into the export files.",
             style = MaterialTheme.typography.bodySmall, color = Field.muted)
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BigButton("Cancel", onDismiss)
-            Spacer(Modifier.weight(1f))
-            BigButton("Save", {
-                onSave(info.copy(name = name.trim(), cave = cave.trim(), team = team.trim(), sketcher = sketcher.trim(),
-                    comment = comment.trim()))
-            }, primary = true, enabled = name.isNotBlank())
-        }
     }
 }

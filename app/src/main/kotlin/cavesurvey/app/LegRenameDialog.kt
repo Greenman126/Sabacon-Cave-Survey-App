@@ -1,14 +1,8 @@
 package cavesurvey.app
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -40,10 +34,11 @@ fun LegRenameForm(leg: ShotRow.Leg, onDismiss: () -> Unit, onSave: (from: String
         from.trim() == to.trim() -> "From and to must be different stations"
         else -> null
     }
-    Column(
-        Modifier.widthIn(max = 520.dp).background(Field.surface, RoundedCornerShape(20.dp)).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    FormFrame(maxWidth = 520.dp, gap = 12.dp, buttons = {
+        BigButton("Cancel", onDismiss, Modifier.weight(1f))
+        BigButton("Save", { onSave(from.trim(), to.trim()) }, Modifier.weight(1f), primary = true,
+            enabled = problem == null && (from.trim() != leg.from || to.trim() != leg.to))
+    }) {
         Text("Rename leg ${leg.from} → ${leg.to}", style = MaterialTheme.typography.titleMedium, color = Field.text)
         Text("The new stations go on all ${leg.shots.size} shots of this leg.",
             style = MaterialTheme.typography.bodySmall, color = Field.muted)
@@ -55,10 +50,5 @@ fun LegRenameForm(leg: ShotRow.Leg, onDismiss: () -> Unit, onSave: (from: String
             }
         }
         problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Field.danger) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BigButton("Cancel", onDismiss, Modifier.weight(1f))
-            BigButton("Save", { onSave(from.trim(), to.trim()) }, Modifier.weight(1f), primary = true,
-                enabled = problem == null && (from.trim() != leg.from || to.trim() != leg.to))
-        }
     }
 }

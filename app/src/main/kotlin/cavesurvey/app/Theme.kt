@@ -153,15 +153,18 @@ fun BigButton(
     danger: Boolean = false,
     enabled: Boolean = true,
 ) {
+    val outlined = Field.look.oneHue
     Button(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.heightIn(min = Field.button).defaultMinSize(minWidth = Field.touch),
         shape = RoundedCornerShape(Field.corner),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        // In one hue a filled Delete would look the same as Save, so there it is an outline.
+        border = if (danger && outlined) BorderStroke(1.5.dp, Field.danger) else null,
         colors = ButtonDefaults.buttonColors(
-            containerColor = when { primary -> Field.accent; danger -> Field.danger; else -> Field.raised },
-            contentColor = when { primary -> Field.onAccent; danger -> if (Field.danger.luminance() > 0.4f) Color.Black else Color.White; else -> Field.text },
+            containerColor = when { primary -> Field.accent; danger && !outlined -> Field.danger; else -> Field.raised },
+            contentColor = when { primary -> Field.onAccent; danger && outlined -> Field.danger; danger -> if (Field.danger.luminance() > 0.4f) Color.Black else Color.White; else -> Field.text },
             disabledContainerColor = Field.raised.copy(alpha = 0.45f),
             disabledContentColor = Field.muted.copy(alpha = 0.6f),
         ),

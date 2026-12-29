@@ -26,7 +26,7 @@ import java.nio.file.Files
 class LookFitTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun check(look: Look, survey: (File) -> SurveyFolder, windows: List<Triple<String, Int, Int>>, fontScale: Float = 1f) {
+    private fun check(look: Look, survey: (File) -> SurveyFolder, windows: List<Triple<String, Int, Int>>, fontScale: Float = 1f, forms: Boolean = false) {
         val app = RuntimeEnvironment.getApplication() as CaveSurveyApp
         val model = AppModel(app) { Cavern(File(System.getProperty("cavern.exe") ?: ""), File(System.getProperty("survex.lib") ?: ""), Files.createTempDirectory("cavern").toFile()) }
         model.showSurvey(survey(File(Files.createTempDirectory("fit").toFile(), "Fit")))
@@ -36,8 +36,9 @@ class LookFitTest {
         checks.start()
         val wrong = ArrayList<String>()
         try {
-            for ((name, w, h) in windows) for (screen in SCREENS) {
-                checks.show(LookCase(look, name, w, h, screen, fontScale))
+            val cases = if (forms) lookForms(model) else SCREENS.map { it to null }
+            for ((name, w, h) in windows) for ((screen, form) in cases) {
+                checks.show(LookCase(look, name, w, h, screen, fontScale, form))
                 shadowOf(Looper.getMainLooper()).idle(); compose.waitForIdle()
                 checks.problems().mapTo(wrong) { "${look.id}, $name, $screen: $it" }
             }
@@ -60,5 +61,13 @@ class LookFitTest {
     @Test fun largeTextFitsInSide() = check(Looks.SIDE, LookSurveys::everyday, WINDOWS.take(5), 1.6f)
     @Test fun largeTextFitsInNight() = check(Looks.NIGHT, LookSurveys::everyday, WINDOWS.take(4), 1.6f)
 
-    private companion object { val SCREENS = listOf("surveys", "shots", "plot", "sketch", "stats") }
+    @Test fun formsFitInClassic() = check(Looks.CLASSIC, LookSurveys::everyday, FORM_WINDOWS, forms = true)
+    @Test fun formsFitInBig() = check(Looks.BIG, LookSurveys::everyday, FORM_WINDOWS, forms = true)
+    @Test fun formsFitInSide() = check(Looks.SIDE, LookSurveys::everyday, FORM_WINDOWS, forms = true)
+    @Test fun formsFitInNight() = check(Looks.NIGHT, LookSurveys::everyday, FORM_WINDOWS, forms = true)
+
+    private companion object {
+        val FORM_WINDOWS = listOf(WINDOWS[0], WINDOWS[2], WINDOWS[4], Triple("phone with its keyboard up", 360, 330))
+        val SCREENS = listOf("surveys", "shots", "plot", "sketch", "stats")
+    }
 }

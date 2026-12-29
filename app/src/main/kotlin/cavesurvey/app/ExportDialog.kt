@@ -5,19 +5,13 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
@@ -107,12 +101,12 @@ fun ExportForm(
     onShare: (Set<ExportFormat>) -> Unit,
 ) {
     var chosen by remember { mutableStateOf(ExportFormat.entries.toSet()) }
-    Column(
-        Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth()
-            .background(Field.surface, RoundedCornerShape(Field.corner))
-            .verticalScroll(rememberScrollState()).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
+    FormFrame(Modifier.padding(12.dp), maxWidth = 560.dp, inner = 14.dp, gap = 4.dp, buttons = {
+        BigButton("Close", onDismiss)
+        Spacer(Modifier.weight(1f))
+        BigButton(if (busy) "Saving…" else "Save", { onSave(chosen) }, enabled = !busy && chosen.isNotEmpty())
+        BigButton("Share", { onShare(chosen) }, primary = true, enabled = !busy && chosen.isNotEmpty())
+    }) {
         Text("Export $surveyName", style = MaterialTheme.typography.titleLarge, color = Field.text)
         for (f in ExportFormat.entries) {
             val on = f in chosen
@@ -131,12 +125,6 @@ fun ExportForm(
             }
         }
         status?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Field.warnText, modifier = Modifier.padding(top = 6.dp)) }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BigButton("Close", onDismiss)
-            Spacer(Modifier.weight(1f))
-            BigButton(if (busy) "Saving…" else "Save", { onSave(chosen) }, enabled = !busy && chosen.isNotEmpty())
-            BigButton("Share", { onShare(chosen) }, primary = true, enabled = !busy && chosen.isNotEmpty())
-        }
     }
 }
 

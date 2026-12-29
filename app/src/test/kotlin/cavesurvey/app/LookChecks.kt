@@ -3,7 +3,10 @@ package cavesurvey.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -28,6 +31,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import cavesurvey.core.ShotKind
 import cavesurvey.core.SurveyInfo
+import cavesurvey.core.ShotRow
 import cavesurvey.core.store.SurveyFolder
 import java.io.File
 import java.time.LocalDate
@@ -177,4 +181,22 @@ object LookSurveys {
             from = to
         }
     }
+}
+
+/** What opens over the screens, as it is inside its dialog. */
+fun lookForms(model: AppModel): List<Pair<String, @Composable () -> Unit>> {
+    val survey = model.survey!!
+    val leg = ShotListFacts.of(survey.info, survey.shots).rows.first { it is ShotRow.Leg } as ShotRow.Leg
+    // The narrow ones get what Android gives a dialog: the window less a margin.
+    fun narrow(form: @Composable () -> Unit): @Composable () -> Unit = { Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) { form() } }
+    return listOf(
+        "looks" to narrow { LookPanel({}, {}) },
+        "a new survey" to narrow { NewSurveyForm({}, {}) },
+        "a new shot" to { ShotForm(null, "12", "13", {}, {}) },
+        "a shot" to { ShotForm(leg.shots.first(), leg.from, leg.to, {}, {}, onDelete = {}) },
+        "renaming a leg" to narrow { LegRenameForm(leg, {}) { _, _ -> } },
+        "details" to { DetailsForm(survey.info, {}, {}) },
+        "export" to { ExportForm(survey.info.name, false, null, {}, {}, {}) },
+        "Survex" to { model.survex?.let { SurvexDetails(it, survey.shots, {}, Modifier.padding(16.dp), survey.info.lengthUnit) } ?: Text("Survex isn't here") },
+    )
 }
