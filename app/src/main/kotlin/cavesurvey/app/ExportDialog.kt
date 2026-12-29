@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -50,6 +51,7 @@ import java.io.File
 fun ExportDialog(survey: SurveyFolder, survex: SurvexResult?, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val fonts = LocalFontFamilyResolver.current
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
@@ -64,12 +66,14 @@ fun ExportDialog(survey: SurveyFolder, survex: SurvexResult?, onDismiss: () -> U
                     val sketches = if (formats.none { it.sketch }) emptyList() else SketchView.entries.mapNotNull {
                         SketchDrawing.load(survey.folder, it, survey.info, shots, survex)
                     }
-                    if (formats.any { it.sketch }) {
+                    // A map picture or a Therion drawing is worth having of the centreline alone.
+                    val maps = sketches.ifEmpty { if (formats.any { it.picture }) bareMaps(survey, survex) else emptyList() }
+                    if (formats.any { it.sketch && !it.picture }) {
                         if (sketches.isEmpty()) notes += "Nothing is drawn in the plan or either profile yet, so there are no sketch files."
                         sketches.mapNotNullTo(notes) { it.note }
                     }
                     SurveyExport.writeAll(survey.folder, ExportFormat.entries.filter { it in formats },
-                        survey.info, shots, BuildConfig.VERSION_NAME, sketches, survey.typedLruds)
+                        survey.info, shots, BuildConfig.VERSION_NAME, sketches, survey.typedLruds, maps, pictureMaker(fonts))
                 }
             }
             busy = false
@@ -90,6 +94,33 @@ fun ExportDialog(survey: SurveyFolder, survex: SurvexResult?, onDismiss: () -> U
     }
 }
 
+/** The plan and the extended profile with nothing drawn on them. */
+private fun bareMaps(survey: SurveyFolder, survex: SurvexResult?): List<SketchDrawing> =
+    listOf(SketchView.PLAN, SketchView.PROFILE).mapNotNull { SketchDrawing.bare(survey.folder, it, survey.info, survey.shots, survex) }
+
+/**
+ * Makes one view's map picture, saves it with the other exports and opens Android's share sheet with it: the
+ * quick way, from the sketch. What went wrong, if anything, goes to [say].
+ */
+@Composable
+fun rememberPictureShare(model: AppModel, view: SketchView, say: (String) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val fonts = LocalFontFamilyResolver.current
+    val survey = model.survey ?: return {}
+    return {
+        val survex = model.survex
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching {
+                val map = SketchDrawing.load(survey.folder, view, survey.info, survey.shots, survex) ?: SketchDrawing.bare(survey.folder, view, survey.info, survey.shots, survex)
+                if (map == null) emptyList() else SurveyExport.writeAll(survey.folder, listOf(ExportFormat.PICTURE), survey.info, survey.shots, BuildConfig.VERSION_NAME, maps = listOf(map), pictures = pictureMaker(fonts))
+            } }
+            result.onSuccess { files -> if (files.isEmpty()) say("There is nothing to make a picture of yet.") else shareFiles(context, files)?.let(say) }
+                .onFailure { say("The picture could not be made: ${it.message ?: it.javaClass.simpleName}") }
+        }
+    }
+}
+
 /** The dialog's content, on its own so the screen picture tests can draw it. */
 @Composable
 fun ExportForm(
@@ -100,7 +131,8 @@ fun ExportForm(
     onSave: (Set<ExportFormat>) -> Unit,
     onShare: (Set<ExportFormat>) -> Unit,
 ) {
-    var chosen by remember { mutableStateOf(ExportFormat.entries.toSet()) }
+    // The pictures are asked for by name: they aren't data, and would double what is sent every time.
+    var chosen by remember { mutableStateOf(ExportFormat.entries.filter { !it.picture }.toSet()) }
     FormFrame(Modifier.padding(12.dp), maxWidth = 560.dp, inner = 14.dp, gap = 4.dp, buttons = {
         BigButton("Close", onDismiss)
         Spacer(Modifier.weight(1f))

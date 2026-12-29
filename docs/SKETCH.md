@@ -217,7 +217,7 @@ and applying then undoing gives back the exact original.
 
 ## Export
 
-**Export** on the shot list offers two sketch formats beside the survey data. Both draw
+**Export** on the shot list offers three sketch formats beside the survey data. All draw
 the plan and both profiles (whichever have something drawn) at the survey's drawing scale (20 or 40 ft to the inch, 1:200 or
 1:500), with the centreline, splays and stations, on the survey's current station positions.
 A small position change since the sketch was last open is applied, as the screen would; a
@@ -238,8 +238,12 @@ bigger one is exported as drawn, and the dialog says to open the sketch and choo
   Inkscape or Illustrator. Layers: Grid, Splays, Centreline, Stations, Sketch, Title and
   scale. Inside Sketch each scrap is a layer of its own (Scrap 1, Scrap 2…), so scraps can be
   shown, hidden or moved apart. Each drawn item is its own group named after its symbol.
+- **Map picture (PNG)**, `<survey> <date> plan.png` and so on: each view as an ordinary picture to send to someone, on white,
+  with the survey's name, date and team, a scale bar and, on the plan, north. As fine as suits its size, 3,000 pixels at the
+  longest. **Picture** on the sketch's More ring makes the view on the screen and opens Android's share sheet with it. With nothing drawn
+  it shows the stations, legs and splays. `MapPicture` in lib/export says what goes where; `MapPainter` in the app draws it.
 
-Both take every scrap with something in it; the PDF draws them together as one map.
+The pictures aren't ticked to begin with. All of them take every scrap with something in it; the PDF and the pictures draw them together as one map.
 
 `SketchExportTest` checks that every scrap is exported, a layer each in the SVG with ids that
 don't repeat, and the scale (20 ft is 72 points; the SVG scale bar is its true

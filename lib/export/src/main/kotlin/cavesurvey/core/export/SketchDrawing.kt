@@ -67,6 +67,19 @@ class SketchDrawing(
         const val SPLAY_COLOUR = 0xffa8a8a8.toInt()
         const val STATION_COLOUR = 0xffb45000.toInt()
 
+        /** A projected sketch faces the bearing it was drawn for; one with none saved faces the best broadside. */
+        private fun facing(folder: File, view: SketchView, info: SurveyInfo, shots: List<Shot>, survex: cavesurvey.core.survex.SurvexResult?): Double? =
+            if (view != SketchView.PROJECTED) null else cavesurvey.core.sketch.ProjectedFacing.load(folder)
+                ?: cavesurvey.core.plot.ProjectedProfile.bestFacing(cavesurvey.core.survex.CavernLayout(survex).layout(info, shots))
+
+        /** The view with nothing drawn: its stations, legs and splays. Null when there is no leg to show. */
+        fun bare(folder: File, view: SketchView, info: SurveyInfo, shots: List<Shot>, survex: cavesurvey.core.survex.SurvexResult?): SketchDrawing? {
+            val facing = facing(folder, view, info, shots, survex)
+            val placed = SketchPlacement.place(view, info, shots, survex, facing)
+            if (placed.centreline.legs.isEmpty()) return null
+            return SketchDrawing(view, emptyList(), placed.centreline, DrawingScale.load(folder, info.lengthUnit), info.lengthUnit, facing = facing)
+        }
+
         /**
          * The view as saved, every scrap, on the survey's current station positions, or null
          * if nothing has been drawn in it. A small position change from new shots or a Survex
@@ -81,9 +94,7 @@ class SketchDrawing(
                 SketchStore.read(folder, view, n)?.takeIf { it.isNotEmpty() }?.let { n to it }
             }.toMap()
             if (saved.isEmpty()) return null
-            // A projected sketch faces the bearing it was drawn for; one with none saved faces the best broadside.
-            val facing = if (view != SketchView.PROJECTED) null else cavesurvey.core.sketch.ProjectedFacing.load(folder)
-                ?: cavesurvey.core.plot.ProjectedProfile.bestFacing(cavesurvey.core.survex.CavernLayout(survex).layout(info, shots))
+            val facing = facing(folder, view, info, shots, survex)
             val placed = SketchPlacement.place(view, info, shots, survex, facing)
             val change = Reshape.compute(saved, placed.frames)
             var note: String? = null
