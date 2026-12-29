@@ -22,7 +22,7 @@ import java.nio.file.Files
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w1920dp-h1080dp-land-mdpi")
+@Config(sdk = [28], qualifiers = "w1920dp-h1080dp-land-mdpi")
 class LookFitTest {
     @get:Rule val compose = createComposeRule()
 

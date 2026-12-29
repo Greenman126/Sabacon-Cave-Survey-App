@@ -21,7 +21,7 @@ import java.nio.file.Files
 /** Each look used by tapping, on a phone and on a large screen. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w1920dp-h1080dp-land-mdpi")
+@Config(sdk = [28], qualifiers = "w1920dp-h1080dp-land-mdpi")
 class LookUseTest {
     @get:Rule val compose = createComposeRule()
     private lateinit var model: AppModel
