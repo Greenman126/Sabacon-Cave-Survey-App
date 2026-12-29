@@ -143,12 +143,6 @@ the job, so nothing needs a long press with gloves.
   scrap can't be deleted (erase it instead). **Deleted (n)** on the strip lists deleted scraps
   and brings one back from its files. One that was joined comes back as its own scrap; its
   copy in the other scrap stays.
-- **Draft walls**: a first guess at the walls (floor and roof on a profile) from where the splays
-  end, dashed in blue under the sketch, to draw over. **Walls** is on the More ring, and **Draft walls**
-  in the drawing settings of the other looks; it is off until switched on, and then stays on. The guess changes with every
-  shot. It is never part of the sketch: nothing of it is saved, exported or erased. A side passage's mouth is left open, a
-  splay up, down or along the passage is passed over, and where two stations together have nothing to a side, no wall is
-  drawn there. See `SplayWalls` in lib/sketch.
 - **Change slots**: tap a slot, then choose a symbol for it. The toolbar is kept in
   `Documents/CaveSurvey/sketch-toolbar.txt`.
 

@@ -103,7 +103,6 @@ import cavesurvey.core.sketch.SketchSvg
 import cavesurvey.core.sketch.SketchSymbol
 import cavesurvey.core.sketch.SketchView
 import cavesurvey.core.sketch.Slot
-import cavesurvey.core.sketch.SplayWalls
 import cavesurvey.core.sketch.StrokeFilter
 import cavesurvey.core.sketch.LineEdit
 import cavesurvey.core.sketch.SymbolKind
@@ -231,12 +230,6 @@ fun SketchScreen(model: AppModel, ui: SketchUi = remember { SketchUi(Toolbar.loa
     // Loop closures for the banner, only once Survex has run on these very shots.
     val loops = if (placed?.final == true) survex?.loops.orEmpty() else emptyList()
 
-    // Worked out from the splays each time they change; only ever drawn, never part of the sketch.
-    val lines = placed?.centreline
-    val walls = rememberWorkedOut<List<List<P2>>>(survey.shots.size >= MANY_SHOTS, emptyList(), lines, model.draftWalls) {
-        if (!model.draftWalls || lines == null) emptyList() else runCatching { SplayWalls.of(lines.legs, lines.splays) }.getOrDefault(emptyList())
-    }
-
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = maxWidth
         val wide = width >= 720.dp
@@ -244,7 +237,7 @@ fun SketchScreen(model: AppModel, ui: SketchUi = remember { SketchUi(Toolbar.loa
         if (ui.selected != null && sel == null) ui.selected = null
         // The chosen item's panel shows only while an item is chosen, so the drawing keeps the room.
         val chosen = sel?.takeIf { ui.mode == SketchMode.SELECT || ui.mode == SketchMode.EDIT }
-        val canvas: @Composable () -> Unit = { SketchCanvas(session, ui, placed?.centreline, survey.info.lengthUnit, loops, walls) }
+        val canvas: @Composable () -> Unit = { SketchCanvas(session, ui, placed?.centreline, survey.info.lengthUnit, loops) }
         if (Field.look.layout == Setout.RADIAL) RadialSketch(model, session, ui, wide, chosen, canvas)
         else Column(Modifier.fillMaxSize()) {
             // Big buttons still all fit across a small phone: seven tools at most in a row.
@@ -254,7 +247,7 @@ fun SketchScreen(model: AppModel, ui: SketchUi = remember { SketchUi(Toolbar.loa
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
                     canvas()
-                    ui.panel?.let { BarPanelOverCanvas(model, session, ui, it) }
+                    ui.panel?.let { BarPanelOverCanvas(session, ui, it) }
                 }
                 if (wide && chosen != null) Column(
                     Modifier.width(280.dp).fillMaxHeight().background(Field.panel).verticalScroll(rememberScrollState()).padding(10.dp),
@@ -496,9 +489,7 @@ private class CentrelinePoints(c: SketchSvg.Centreline) {
 
 @Composable
 private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: SketchSvg.Centreline?, lengthUnit: String = "metres",
-    loops: List<LoopClosure> = emptyList(),
-    /** Draft walls to draw faintly under the sketch. */
-    walls: List<List<P2>> = emptyList()) {
+    loops: List<LoopClosure> = emptyList()) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember(session) { mutableFloatStateOf(40f) } // screen pixels per page metre
     var pan by remember(session) { mutableStateOf(Offset.Zero) }  // where page 0,0 is on screen
@@ -518,9 +509,6 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
     val ink = Field.look.ink
     val cache = remember(session, renderer, ink) { IdentityHashMap<SketchItem, ScreenItem>() }
     val linePoints = remember(centreline) { centreline?.let { CentrelinePoints(it) } }
-    val wallPath = remember(walls) {
-        Path().apply { for (w in walls) w.forEachIndexed { i, p -> if (i == 0) moveTo(p.x.toFloat() * CM, p.y.toFloat() * CM) else lineTo(p.x.toFloat() * CM, p.y.toFloat() * CM) } }
-    }
     val ratio = session.drawingRatio
     // The graph paper's finest square at the drawing scale: 2 ft at 20 ft to the inch.
     val square = SketchScale.paperSquare(ratio, lengthUnit)
@@ -769,8 +757,6 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
             }) {
                 val k = CM
                 val hair = px / scale * CM
-                if (walls.isNotEmpty()) drawPath(wallPath, Field.info.copy(alpha = 0.75f), style = Stroke(1.8f * hair, cap = StrokeCap.Round, join = StrokeJoin.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f * hair, 6f * hair))))
                 if (linePoints != null) {
                     drawPoints(linePoints.splays, PointMode.Lines, Field.muted.copy(alpha = 0.45f), strokeWidth = 1.2f * hair, cap = StrokeCap.Round)
                     drawPoints(linePoints.legs, PointMode.Lines, Field.accent.copy(alpha = 0.8f), strokeWidth = 2f * hair, cap = StrokeCap.Round)
@@ -1182,7 +1168,7 @@ private fun RadialSketch(model: AppModel, session: SketchSession, ui: SketchUi, 
                         }
                         if (ui.scrapsOpen) Column(Modifier.widthIn(max = 560.dp).floating().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { ScrapStrip(session, ui) }
                     }
-                    ui.panel?.let { Box(Modifier.fillMaxSize()) { BarPanelOverCanvas(model, session, ui, it) } }
+                    ui.panel?.let { Box(Modifier.fillMaxSize()) { BarPanelOverCanvas(session, ui, it) } }
                 }
             }
             if (wide && chosen != null) Column(
@@ -1258,8 +1244,6 @@ private fun moreRing(model: AppModel, session: SketchSession, ui: SketchUi, shar
     add(RingButton(Spot.W, "Shot list", ShotListIcons.shots, "Shots") { model.closeSketch() })
     add(RingButton(Spot.NW, "Paper size", SketchIcons.paper, "Paper") { ui.view.paper() })
     // Further out: what isn't about the drawing itself.
-    add(RingButton(Spot(15, out = true), if (model.draftWalls) "Draft walls shown: tap to hide" else "Draft walls from the splays: tap to show", SketchIcons.draftWalls, "Walls",
-        tint = if (model.draftWalls) Field.accent else null) { model.toggleDraftWalls() })
     add(RingButton(Spot(1, out = true), "Share this view as a picture", ShotListIcons.export, "Picture", pick = share))
     add(RingButton(Spot(3, out = true), "Lock the screen against water", ShotListIcons.lock, "Lock") { model.lock.lock() })
 }
@@ -1390,7 +1374,7 @@ private fun RowScope.SymbolPicks(session: SketchSession, ui: SketchUi) {
  * so it never gets in the way of the next stroke for long.
  */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.BarPanelOverCanvas(model: AppModel, session: SketchSession, ui: SketchUi, which: BarPanel) {
+private fun androidx.compose.foundation.layout.BoxScope.BarPanelOverCanvas(session: SketchSession, ui: SketchUi, which: BarPanel) {
     Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown(); ui.panel = null } })
     Column(
         // Symbols open up from the bar under the drawing; settings drop down from the top bar.
@@ -1401,7 +1385,7 @@ private fun androidx.compose.foundation.layout.BoxScope.BarPanelOverCanvas(model
     ) {
         when (which) {
             BarPanel.SYMBOLS -> SymbolsPanel(session, ui)
-            BarPanel.SETTINGS -> SettingsPanel(model, session, ui)
+            BarPanel.SETTINGS -> SettingsPanel(session, ui)
         }
     }
 }
@@ -1433,7 +1417,7 @@ private fun SymbolsPanel(session: SketchSession, ui: SketchUi) {
 
 /** Drawing scale and pen only: chosen now and then, so kept out of the bar. Preset and weight have buttons in the bar under the drawing. */
 @Composable
-private fun SettingsPanel(model: AppModel, session: SketchSession, ui: SketchUi) {
+private fun SettingsPanel(session: SketchSession, ui: SketchUi) {
     Label("Drawing scale")
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (r in DrawingScale.choices(session.lengthUnit)) {
@@ -1442,7 +1426,6 @@ private fun SettingsPanel(model: AppModel, session: SketchSession, ui: SketchUi)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Chip("Pen only", ui.penOnly, Modifier.weight(1f)) { ui.penOnly = !ui.penOnly }
-        Chip("Draft walls", model.draftWalls, Modifier.weight(1f)) { model.toggleDraftWalls() }
         if (session.unsaved > 0) BigButton("Save again", { session.retry() }, Modifier.weight(1f), danger = true)
     }
     if (session.held) {

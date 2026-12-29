@@ -102,11 +102,6 @@ class CaveSurveyApp : Application() {
         get() = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("show_splays", true)
         set(v) { getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("show_splays", v).apply() }
 
-    /** Whether the sketch shows draft walls from the splays ([cavesurvey.core.sketch.SplayWalls]). Off until asked for. */
-    var draftWalls: Boolean
-        get() = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("draft_walls", false)
-        set(v) { getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("draft_walls", v).apply() }
-
     /** Whether the lineplot is coloured by depth. */
     var depthColours: Boolean
         get() = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("depth_colours", false)
