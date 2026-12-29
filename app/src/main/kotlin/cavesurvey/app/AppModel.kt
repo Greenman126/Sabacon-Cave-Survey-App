@@ -81,6 +81,15 @@ class AppModel(
     var showSplays by mutableStateOf(app.showSplays)
         private set
 
+    /** Whether the lineplot is coloured by depth. */
+    var depthColours by mutableStateOf(app.depthColours)
+        private set
+
+    fun toggleDepthColours() {
+        depthColours = !depthColours
+        app.depthColours = depthColours
+    }
+
     /** Draft walls from the splays, to draw over on the sketch. */
     var draftWalls by mutableStateOf(app.draftWalls)
         private set
