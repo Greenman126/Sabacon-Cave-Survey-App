@@ -63,6 +63,9 @@ jobs:
             ./gradlew :app:assembleDebug -Plook=$look
             cp app/build/outputs/apk/debug/*.apk "looks/cave-survey-$look.apk"
             "$apksigner" verify --print-certs "looks/cave-survey-$look.apk" | grep -qi "e82b4e21b353c7bdba51ae8f391fb6c74ecffbbbaf2fa7e9e506ee2a52321e34"
+            # The look it opens in, read back out of the APK itself.
+            "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" dex code --class cavesurvey.app.CaveSurveyApp "looks/cave-survey-$look.apk" \
+              | grep -m1 "const-string .*\"$look\""
           done
 
       - name: Keep the Big buttons APK
