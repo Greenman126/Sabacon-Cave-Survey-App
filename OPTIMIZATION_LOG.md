@@ -577,3 +577,44 @@ built for each look is gone from the build: there is one again.
 
 Found on the way, by asking for every button by name in nine windows: **Best** on the projected profile ran off
 the edge of a small phone in every look with bars, and the headings FROM and TO ran together in a narrow list. Both fixed.
+
+### Slow on the phone
+
+1 January 2027 ("It feels slow. Optimize it"). Nothing had measured the app on Android itself, only the code under
+it on a computer, so `tools/speed` now uses it on an emulated phone in CI ("Speed on an emulator") with a made-up
+survey of 80 legs, 560 shots and 480 sketch items, and prints how long the app's own thread takes.
+
+**The cause was the kind of build.** Every APK handed out had been a debug build. Android makes no code ready ahead
+for one and Compose keeps its checks in. The APK is now an optimized build, signed with the same key so that it
+installs over the last one, with a list of what to make ready at install (`baseline-prof.txt`).
+
+**Then the app itself**, which did more than it had to at each change of screen:
+
+- **Nothing is worked out twice.** Shots, Plot, Sketch and Stats each worked out loops, figures and the stations' places
+  again whenever they came up. They are kept for the open survey now (`WorkedOut`), and only for the very shots they came from.
+- **Buttons.** Each had an animation ready for a shadow it never shows, and a tooltip ready to open. A button is one box
+  now (`Buttons.kt`), and its name is made when it is held.
+- **Shot rows** are laid out in one pass where they were rows in rows, measured twice.
+- **Drawing.** The line under the pen has a layer of its own, so the sketch isn't drawn again at each move of the pen.
+
+Milliseconds of the app's own thread on the emulated phone, before and now (16 is one frame at 60 a second):
+
+| | Before | Now | After a night on the charger |
+|---|---|---|---|
+| Opening the survey, longest wait | 2,495 | 116 | 22 |
+| To Plot | 194 | 27 | 15 |
+| To Sketch | 263 | 40 | 25 |
+| To Stats | 99 | 23 | 22 |
+| Back to Shots | 195 | 42 | 16 |
+| A frame while flicking the list | 27 | 7 | 2 |
+| A frame while drawing | 22 | 2 | 2 |
+| A frame while moving the sketch | 22 | 5 | 3 |
+
+Nearly all of it is the build. The app's own part shows on a computer, where a change of screen takes about a fifth
+less work than it did, and in drawing, which in a debug build went from 22 to 4. An emulator says nothing sure about a
+phone's graphics, and none of this has been timed on a real phone yet.
+
+Passed over: keeping every screen alive behind the one showing. Changing would cost nothing, but the sketch is
+written and closed on leaving it, and that is what keeps a drawing safe.
+
+165 pictures of the screens before and after are the same, but for the edges of some digits by less than a pixel.

@@ -564,6 +564,7 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
     var eraserAt by remember { mutableStateOf<Offset?>(null) }
     // Only whether it is down, for the drawing: where it is changes with every move.
     val erasing by remember { derivedStateOf { eraserAt != null } }
+    val drawing by remember { derivedStateOf { stroke.isNotEmpty() } }
     var dragged by remember { mutableStateOf<SketchItem?>(null) }
     val density = LocalDensity.current.density
     val radial = Field.look.layout == Setout.RADIAL
@@ -642,8 +643,9 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
     Box(Modifier.fillMaxSize()) {
         Canvas(
             Modifier.fillMaxSize()
-                // Kept as a picture of its own: while only the line over it grows, the phone shows it again as it is.
-                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                // While a line grows over it, kept as a picture that the phone shows again as it is. Not while it is
+                // moved, when it has to be drawn again anyway.
+                .graphicsLayer { compositingStrategy = if (drawing) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
                 .testTag(SKETCH_CANVAS_TAG)
                 .onSizeChanged {
                     // Turned or resized, the window keeps the same place in its middle. A panel opening
