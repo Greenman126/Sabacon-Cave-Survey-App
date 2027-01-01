@@ -107,7 +107,7 @@ fun SurvexStrip(model: AppModel, modifier: Modifier = Modifier,
     val r = model.survex
     // Quick here: AppModel has already asked it about these shots, off the screen's thread.
     val current = remember(model.revision, r) { r != null && r.isFor(survey.info, survey.shots) }
-    val stats = rememberWorkedOut<SurveyStats?>(survey.shots.size >= MANY_SHOTS, null, model.revision, r) {
+    val stats = rememberWorkedOut<SurveyStats?>(model.worked, "stats", survey.shots.size >= MANY_SHOTS, null, model.revision, r) {
         SurveyStats.of(survey.info, survey.shots, r)
     }
     val bad = rememberBadLoops(model)
@@ -146,7 +146,7 @@ fun SurvexStrip(model: AppModel, modifier: Modifier = Modifier,
 fun rememberBadLoops(model: AppModel): List<BadLoop> {
     val survey = model.survey ?: return emptyList()
     val shots = remember(model.revision) { survey.shots }
-    return rememberWorkedOut(shots.size >= MANY_SHOTS, emptyList(), shots, survey.info) { runCatching { Blunders.find(survey.info, shots) }.getOrDefault(emptyList()) }
+    return rememberWorkedOut(model.worked, "bad loops", shots.size >= MANY_SHOTS, emptyList(), shots, survey.info) { runCatching { Blunders.find(survey.info, shots) }.getOrDefault(emptyList()) }
 }
 
 /** What a badly closing loop says, and the leg most likely wrong. */

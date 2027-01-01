@@ -1,5 +1,12 @@
 package cavesurvey.app
 
+import kotlin.math.sign
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -99,10 +106,10 @@ fun rememberShotView(model: AppModel, survey: SurveyFolder): ShotView {
     val shots = remember(survey, model.revision) { survey.shots }
     val pending = remember(survey, model.revision) { survey.pendingCount }
     val many = shots.size >= MANY_SHOTS
-    val facts = rememberWorkedOut(many, ShotListFacts.NONE, model.revision) { ShotListFacts.of(survey.info, shots) }
+    val facts = rememberWorkedOut(model.worked, "shot list", many, ShotListFacts.NONE, model.revision) { ShotListFacts.of(survey.info, shots) }
     // Which way each leg runs on the extended profile, worked out the way the sketch does it.
     val survex = model.survex
-    val extends = rememberWorkedOut(many, emptyMap<Long, ShotExtend>(), model.revision, survex) {
+    val extends = rememberWorkedOut(model.worked, "extends", many, emptyMap<Long, ShotExtend>(), model.revision, survex) {
         runCatching {
             val layout = CavernLayout(survex).layout(survey.info, shots)
             ExtendedProfile.shotDirections(ExtendedProfile.unfold(layout, shots), shots)
@@ -326,7 +333,7 @@ private fun noteText() = MaterialTheme.typography.bodySmall.copy(fontSize = Fiel
 private fun headingText() = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp)
 
 /** How the table fits its window: the columns' shares of the width, and the size of what is in them. */
-private class TableFit(val columns: List<Float>, val numbers: TextUnit)
+private class TableFit(val columns: List<Float>, val numbers: TextUnit) { val sum = columns.sum() }
 private val LocalFit = compositionLocalOf { TableFit(evenColumns, 15.sp) }
 private val columns @Composable get() = LocalFit.current.columns
 
@@ -500,26 +507,22 @@ private fun LegLine(leg: ShotRow.Leg, wide: Boolean, unit: String, expanded: Boo
     }.joinToString(" · ")
     val noteColor = if (leg.unsaved) Field.accent else if (backsight == false) Field.backsightNote else Field.muted
     val rowBg = backsightBackground(backsight)
-    Column(Modifier.fillMaxWidth().then(rowBg).clickable(onClick = onTap)) {
-        HorizontalDivider(color = Field.line)
-        ShotRowLayout(wide, note, noteColor, Field.row, Modifier.padding(horizontal = 16.dp),
-            extend = { h -> ExtendCell(leg.shots.first(), extend, onExtend, h) }) {
-            val values = listOf(leg.from, leg.to, fmt(leg.distance, 2), fmt(leg.azimuth, 1), fmt(leg.clino, 1))
-            values.forEachIndexed { i, v ->
-                Row(Modifier.weight(columns[i]), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (i >= 2) Arrangement.End else Arrangement.Start) {
-                    Text(v, color = Field.text,
-                        style = shotText().copy(fontWeight = if (i < 2) FontWeight.SemiBold else FontWeight.Normal))
-                    if (i == 1) {
-                        Spacer(Modifier.size(6.dp))
-                        // "×3", and an arrow showing whether the shots are open.
-                        Text("×${leg.shots.size} ${if (expanded) "▾" else "▸"}",
-                            Modifier.background(Field.surface, RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-                            style = MaterialTheme.typography.labelMedium.copy(fontSize = fixed(12)), color = Field.accent, maxLines = 1, softWrap = false)
-                    }
-                }
-            }
+    ShotRowLayout(wide, note, noteColor, Field.row, rowBg, onTap, Modifier.padding(horizontal = 16.dp),
+        extend = { h -> ExtendCell(leg.shots.first(), extend, onExtend, h) }) {
+        val plain = shotText()
+        val name = plain.copy(fontWeight = FontWeight.SemiBold)
+        Text(leg.from, color = Field.text, style = name)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(leg.to, color = Field.text, style = name)
+            Spacer(Modifier.size(6.dp))
+            // "×3", and an arrow showing whether the shots are open.
+            Text("×${leg.shots.size} ${if (expanded) "▾" else "▸"}",
+                Modifier.background(Field.surface, RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = fixed(12)), color = Field.accent, maxLines = 1, softWrap = false)
         }
+        Text(fmt(leg.distance, 2), color = Field.text, style = plain, textAlign = TextAlign.End)
+        Text(fmt(leg.azimuth, 1), color = Field.text, style = plain, textAlign = TextAlign.End)
+        Text(fmt(leg.clino, 1), color = Field.text, style = plain, textAlign = TextAlign.End)
     }
 }
 
@@ -541,23 +544,17 @@ private fun ShotLine(s: Shot, wide: Boolean, backsight: Boolean?, inLeg: Boolean
     // backsight: null for an ordinary shot, true when it agrees with its foresight, false when not.
     val noteColor = if (s.unsaved) Field.accent else if (backsight == false) Field.backsightNote else Field.muted
     val rowBg = backsightBackground(backsight)
-    Column(Modifier.fillMaxWidth().then(rowBg).clickable(onClick = onTap)) {
-        HorizontalDivider(color = Field.line)
-        ShotRowLayout(wide, note, noteColor, if (s.isSplay || inLeg) Field.splayRow else Field.row,
-            Modifier.background(if (inLeg && backsight == null) Field.panel else androidx.compose.ui.graphics.Color.Transparent)
-                .padding(start = if (inLeg) 28.dp else 16.dp, end = 16.dp),
-            // The shots under an opened leg share its arrow, so they show none.
-            extend = { h -> ExtendCell(s, if (inLeg) null else extend, onExtend, h) }) {
-            val values = listOf(s.from ?: "?", if (s.isSplay) "–" else s.to ?: "?",
-                fmt(s.distance, 2), fmt(s.azimuth, 1), fmt(s.clino, 1))
-            values.forEachIndexed { i, v ->
-                Text(v, Modifier.weight(columns[i]), color = color,
-                    style = shotText().copy(
-                        fontWeight = if (i < 2 && !s.isSplay && !inLeg) FontWeight.SemiBold else FontWeight.Normal,
-                        textDecoration = deco),
-                    textAlign = if (i >= 2) TextAlign.End else TextAlign.Start)
-            }
-        }
+    ShotRowLayout(wide, note, noteColor, if (s.isSplay || inLeg) Field.splayRow else Field.row, rowBg, onTap,
+        (if (inLeg && backsight == null) Modifier.background(Field.panel) else Modifier).padding(start = if (inLeg) 28.dp else 16.dp, end = 16.dp),
+        // The shots under an opened leg share its arrow, so they show none.
+        extend = { h -> ExtendCell(s, if (inLeg) null else extend, onExtend, h) }) {
+        val plain = shotText().copy(fontWeight = FontWeight.Normal, textDecoration = deco)
+        val name = if (!s.isSplay && !inLeg) plain.copy(fontWeight = FontWeight.SemiBold) else plain
+        Text(s.from ?: "?", color = color, style = name)
+        Text(if (s.isSplay) "–" else s.to ?: "?", color = color, style = name)
+        Text(fmt(s.distance, 2), color = color, style = plain, textAlign = TextAlign.End)
+        Text(fmt(s.azimuth, 1), color = color, style = plain, textAlign = TextAlign.End)
+        Text(fmt(s.clino, 1), color = color, style = plain, textAlign = TextAlign.End)
     }
 }
 
@@ -565,24 +562,54 @@ private fun ShotLine(s: Shot, wide: Boolean, backsight: Boolean?, inLeg: Boolean
  * One row of the shot list: the numbers, the EXT arrow, and the note. Sideways the note sits
  * in its own column; upright it goes straight under the numbers, and the arrow's tap area
  * runs the full height of both so it stays easy to hit with gloves.
+ *
+ * [numbers] is five things, one for each column. They are placed here, in one layout, rather than by rows in
+ * rows: twenty of these are made at once whenever the list comes up, and more at every flick through it.
  */
 @Composable
-private fun ShotRowLayout(wide: Boolean, note: String, noteColor: androidx.compose.ui.graphics.Color, minHeight: androidx.compose.ui.unit.Dp,
-                          modifier: Modifier, extend: @Composable (arrowHeight: androidx.compose.ui.unit.Dp) -> Unit, numbers: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+private fun ShotRowLayout(wide: Boolean, note: String, noteColor: androidx.compose.ui.graphics.Color, minHeight: Dp,
+                          back: Modifier, onTap: () -> Unit, modifier: Modifier, extend: @Composable (arrowHeight: Dp) -> Unit, numbers: @Composable () -> Unit) {
     val noteBelow = !wide && note.isNotEmpty()
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(modifier), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(columns.sum()), verticalArrangement = Arrangement.Center) {
-            // With a note under them the numbers need less height; the note makes up the rest.
-            Row(Modifier.fillMaxWidth().heightIn(min = if (noteBelow) noteRow else minHeight),
-                verticalAlignment = Alignment.CenterVertically, content = numbers)
-            if (noteBelow) Text(note, Modifier.padding(bottom = 3.dp),
-                style = noteText(), color = noteColor)
+    val fit = LocalFit.current
+    val line = Field.line
+    Layout(
+        content = {
+            numbers()
+            // With a note below, the arrow lines up with the numbers rather than the middle of the row.
+            extend(if (noteBelow) noteRow else minHeight)
+            if (noteBelow) Text(note, Modifier.padding(bottom = 3.dp), style = noteText(), color = noteColor)
+            else if (wide) Text(note, Modifier.padding(start = 20.dp), color = noteColor, style = noteText(), maxLines = 2)
+        },
+        modifier = Modifier.fillMaxWidth().then(back).clickable(onClick = onTap)
+            .drawBehind { drawRect(line, size = Size(size.width, 1.dp.toPx())) }.padding(top = 1.dp).then(modifier),
+    ) { parts, room ->
+        val arrow = EXTEND_WIDTH.roundToPx()
+        val all = (room.maxWidth - arrow).coerceAtLeast(0)
+        val sides = if (wide) shareOut(all, listOf(fit.sum, NOTE_WEIGHT)) else listOf(all)
+        val widths = shareOut(sides[0], fit.columns)
+        val cells = List(5) { parts[it].measure(Constraints(minWidth = widths[it], maxWidth = widths[it])) }
+        // With a note under them the numbers need less height; the note makes up the rest.
+        val numbersHigh = maxOf((if (noteBelow) noteRow else minHeight).roundToPx(), cells.maxOf { it.height })
+        val words = parts.getOrNull(6)?.measure(if (wide) Constraints(minWidth = sides[1], maxWidth = sides[1]) else Constraints(maxWidth = all))
+        val left = numbersHigh + if (noteBelow) words!!.height else 0
+        val ext = parts[5].measure(Constraints(minWidth = arrow, maxWidth = arrow, minHeight = maxOf(left, if (wide) words?.height ?: 0 else 0)))
+        val high = ext.height
+        layout(room.maxWidth, high) {
+            val top = ((high - left) / 2f).roundToInt()
+            var x = 0
+            cells.forEachIndexed { i, c -> c.placeRelative(x, top + ((numbersHigh - c.height) / 2f).roundToInt()); x += widths[i] }
+            ext.placeRelative(sides[0], 0)
+            if (noteBelow) words?.placeRelative(0, top + numbersHigh)
+            else words?.placeRelative(sides[0] + arrow, ((high - words.height) / 2f).roundToInt())
         }
-        // With a note below, the arrow lines up with the numbers rather than the middle of the row.
-        extend(if (noteBelow) noteRow else minHeight)
-        if (wide) Text(note, Modifier.weight(NOTE_WEIGHT).padding(start = 20.dp), color = noteColor,
-            style = noteText(), maxLines = 2)
     }
+}
+
+/** [whole] pixels shared out by [weights], with none left over: as a Row does it, so the columns stand under their headings. */
+private fun shareOut(whole: Int, weights: List<Float>): List<Int> {
+    val each = whole / weights.sum()
+    var over = whole - weights.sumOf { (each * it).roundToInt() }
+    return weights.map { w -> (each * w).roundToInt() + over.sign.also { over -= it } }
 }
 
 /** Backsight rows: null for an ordinary shot, quiet blue when it agrees with its foresight, red when not. */
@@ -604,14 +631,12 @@ private fun ExtendCell(s: Shot, extend: ShotExtend?, onExtend: (Extend?) -> Unit
         return
     }
     var open by remember { mutableStateOf(false) }
-    Box(Modifier.width(EXTEND_WIDTH).fillMaxHeight().heightIn(min = Field.row).clickable { open = true },
+    Box(Modifier.width(EXTEND_WIDTH).heightIn(min = Field.row).clickable { open = true },
         contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.heightIn(min = arrowHeight), contentAlignment = Alignment.Center) {
-            Text(arrow(extend.extend), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp,
-                fontWeight = if (extend.chosen) FontWeight.Bold else FontWeight.Normal),
-                color = if (extend.chosen) Field.text else Field.muted)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Field.raised) {
+        Text(arrow(extend.extend), Modifier.heightIn(min = arrowHeight).wrapContentHeight(), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp,
+            fontWeight = if (extend.chosen) FontWeight.Bold else FontWeight.Normal),
+            color = if (extend.chosen) Field.text else Field.muted)
+        if (open) DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Field.raised) {
             ExtendChoices(s.from ?: "", s.to ?: "", extend) { e -> open = false; onExtend(e) }
         }
     }

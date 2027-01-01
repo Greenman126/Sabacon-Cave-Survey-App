@@ -66,7 +66,9 @@ class AppModel(
         private set
     var survey by mutableStateOf<SurveyFolder?>(null)
         private set
-    /** Bumped after every change so the shot list redraws. */
+    /** What the screens have worked out for the open survey, so going from one to the next does none of it twice. */
+    val worked = WorkedOut()
+    /** Bumped after every change so the shot list redraws. Never the same twice, also from one survey to the next. */
     var revision by mutableIntStateOf(0)
         private set
     var notice by mutableStateOf<String?>(null)
@@ -405,6 +407,7 @@ class AppModel(
         s.svxDelayMs = SVX_SAVE_PAUSE_MS
         background { s.refreshSvxIfStale() }
         survey = s
+        worked.clear()
         card.watch(s.folder)
         survex = null
         revision++
@@ -579,6 +582,7 @@ class AppModel(
         }
         card.watch(null)
         survey = null
+        worked.clear()
         survex = null
         survexBusy = false
         survexTicket++

@@ -6,12 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
@@ -20,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -262,7 +256,6 @@ private fun toolWidth(): Dp = LocalToolWidth.current.let { if (it.isSpecified) m
  * choice, like Draw); with [solid] false an on button shows an amber edge and icon instead
  * (a switch). [badge] is a short number shown in the corner, such as the scrap number.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IconTool(
     icon: ImageVector?,
@@ -280,39 +273,35 @@ fun IconTool(
     content: (@Composable () -> Unit)? = null,
 ) {
     val filled = on && solid
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-        tooltip = { PlainTooltip { Text(label) } },
-        state = rememberTooltipState(),
+    val named = remember { mutableStateOf(false) }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.namedWhenHeld(named).size(width = width, height = Field.button).semantics { contentDescription = label },
+        shape = RoundedCornerShape(Field.look.buttonCorner),
+        contentPadding = PaddingValues(0.dp),
+        border = if (on && !solid) BorderStroke(1.5.dp, Field.accent) else null,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = when { filled -> Field.accent; floating -> Field.raised.copy(alpha = 0.92f); else -> Field.raised },
+            contentColor = tint ?: when { filled -> Field.onAccent; on -> Field.accent; else -> Field.text },
+            disabledContainerColor = Field.raised.copy(alpha = 0.45f),
+            disabledContentColor = Field.muted.copy(alpha = 0.45f),
+        ),
     ) {
-        Button(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = modifier.size(width = width, height = Field.button).semantics { contentDescription = label },
-            shape = RoundedCornerShape(Field.look.buttonCorner),
-            contentPadding = PaddingValues(0.dp),
-            border = if (on && !solid) BorderStroke(1.5.dp, Field.accent) else null,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = when { filled -> Field.accent; floating -> Field.raised.copy(alpha = 0.92f); else -> Field.raised },
-                contentColor = tint ?: when { filled -> Field.onAccent; on -> Field.accent; else -> Field.text },
-                disabledContainerColor = Field.raised.copy(alpha = 0.45f),
-                disabledContentColor = Field.muted.copy(alpha = 0.45f),
-            ),
-        ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                when {
-                    content != null -> content()
-                    // With a badge the icon moves up and left a little, so the number has its corner.
-                    icon != null && badge != null -> Icon(icon, contentDescription = null,
-                        modifier = Modifier.align(Alignment.TopStart).padding(start = 6.dp, top = 5.dp).size(Field.look.icon - 3.dp))
-                    icon != null -> Icon(icon, contentDescription = null, modifier = Modifier.size(Field.look.icon))
-                    glyph != null -> Text(glyph, style = MaterialTheme.typography.labelLarge.copy(fontSize = fixed(22)), maxLines = 1)
-                }
-                if (badge != null) {
-                    Text(badge, Modifier.align(Alignment.BottomEnd).padding(end = 3.dp, bottom = 1.dp),
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = fixed(11), fontWeight = FontWeight.Bold), maxLines = 1)
-                }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            when {
+                content != null -> content()
+                // With a badge the icon moves up and left a little, so the number has its corner.
+                icon != null && badge != null -> Icon(icon, contentDescription = null,
+                    modifier = Modifier.align(Alignment.TopStart).padding(start = 6.dp, top = 5.dp).size(Field.look.icon - 3.dp))
+                icon != null -> Icon(icon, contentDescription = null, modifier = Modifier.size(Field.look.icon))
+                glyph != null -> Text(glyph, style = MaterialTheme.typography.labelLarge.copy(fontSize = fixed(22)), maxLines = 1)
             }
+            if (badge != null) {
+                Text(badge, Modifier.align(Alignment.BottomEnd).padding(end = 3.dp, bottom = 1.dp),
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = fixed(11), fontWeight = FontWeight.Bold), maxLines = 1)
+            }
+            NameTip(label, named)
         }
     }
 }

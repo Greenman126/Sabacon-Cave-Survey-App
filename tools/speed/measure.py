@@ -89,7 +89,7 @@ def main():
         go("Plot", "to the plot"); step(build, "drag the plot", drags)
         go("Sketch", "to the sketch"); step(build, "draw on the sketch", drags)
         go("Move", "pick Move", 1); step(build, "move the sketch", drags)
-        go("Shots", "back to the shots"); go("Plot", "to the plot again"); go("Sketch", "to the sketch again"); go("Stats", "to the stats")
+        go("Shots", "back to the shots"); go("Plot", "to the plot again"); go("Sketch", "to the sketch again"); go("Stats", "to the stats"); go("Shots", "to the shots again")
         print("crash:", sh(f"logcat -d -b crash | tail -25").strip() or "none")
 
 main()

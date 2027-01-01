@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -39,9 +38,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.LastBaseline
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,6 +56,8 @@ import cavesurvey.app.instrument.InstrumentButton
 import cavesurvey.core.Backsights
 import cavesurvey.core.Lengths
 import cavesurvey.core.ShotRow
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /** A picture with its name under it, on one button: the main buttons of the big, side and night looks. */
 @Composable
@@ -170,10 +179,16 @@ fun shrinkToFit(text: String, style: TextStyle, room: Dp): Float {
 /** One line that gets smaller rather than breaking or being cut off. */
 @Composable
 fun FitText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier) {
-        Text(text, style = style.copy(fontSize = style.fontSize * shrinkToFit(text, style, maxWidth)), color = color, maxLines = 1,
-            softWrap = false, overflow = TextOverflow.Ellipsis)
-    }
+    // Measured once at its full size and drawn smaller where it has to be: these are on every screen, in every button of the
+    // bar, and composing them only once their room is known made each screen slower to show.
+    Text(text, modifier.layout { words, room ->
+        val p = words.measure(Constraints(maxWidth = if (room.hasBoundedWidth) room.maxWidth * 2 else Constraints.Infinity))
+        val scale = if (!room.hasBoundedWidth || p.width <= room.maxWidth) 1f else (0.98f * room.maxWidth / p.width).coerceAtLeast(0.5f)
+        val w = room.constrainWidth(ceil(p.width * scale).toInt()); val h = room.constrainHeight(ceil(p.height * scale).toInt())
+        layout(w, h, mapOf<AlignmentLine, Int>(FirstBaseline to (p[FirstBaseline] * scale).roundToInt(), LastBaseline to (p[LastBaseline] * scale).roundToInt())) {
+            if (scale == 1f) p.place(0, 0) else p.placeWithLayer(0, 0) { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, 0f) }
+        }
+    }, style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
 }
 
 private data class Four(val name: String, val d: Double, val az: Double, val inc: Double)

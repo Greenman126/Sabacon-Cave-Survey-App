@@ -105,5 +105,5 @@ private fun OneScreen(model: AppModel, s: Screen) {
 @Composable
 fun survexLayout(model: AppModel): CavernLayout {
     val survex = model.survex
-    return remember(survex) { CavernLayout(survex) }
+    return rememberWorkedOut(model.worked, "layout", many = false, CavernLayout(null), survex) { CavernLayout(survex) }
 }

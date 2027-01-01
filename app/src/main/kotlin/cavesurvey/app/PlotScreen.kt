@@ -243,7 +243,7 @@ fun PlotScreen(
     // Keyed on the shots themselves, so typing an LRUD doesn't redraw the plot or move the view.
     val shots = remember(model.revision) { survey.shots }
     val many = shots.size >= MANY_SHOTS
-    val data = rememberWorkedOut<Result<PlotData>?>(many, null, shots, method) {
+    val data = rememberWorkedOut<Result<PlotData>?>(model.worked, "plot", many, null, shots, survey.info, method) {
         runCatching {
             val layout = method.layout(survey.info, shots)
             PlotData(layout, ExtendedProfile.unfold(layout, shots))
@@ -260,7 +260,7 @@ fun PlotScreen(
     val unit = survey.info.lengthUnit
     // Passage sizes: as typed, or estimated from the splays.
     val typedLruds = remember(model.revision) { survey.typedLruds }
-    val sizes = rememberWorkedOut<ExportData?>(many, null, shots, typedLruds) { runCatching { ExportData(survey.info, shots, typedLruds) }.getOrNull() }
+    val sizes = rememberWorkedOut<ExportData?>(model.worked, "passage sizes", many, null, shots, survey.info, typedLruds) { runCatching { ExportData(survey.info, shots, typedLruds) }.getOrNull() }
     // The projected profile's bearing: the projected sketch's if one is saved, else broadside to
     // the cave. Changing it here is only a look; it is not saved (the sketch has its own Facing).
     val savedFacing = remember(survey.folder) { runCatching { ProjectedFacing.load(survey.folder) }.getOrNull() }

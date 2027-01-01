@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +47,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
@@ -201,7 +203,7 @@ fun SketchScreen(model: AppModel, ui: SketchUi = remember { SketchUi(Toolbar.loa
 
     // Station positions: Survex's once it has run on these shots, the quick traverse until then.
     val survex = model.survex
-    val placed = rememberWorkedOut<Placed?>(survey.shots.size >= MANY_SHOTS, null, model.revision, survex, view, session.facing) {
+    val placed = rememberWorkedOut<Placed?>(model.worked, "placed on ${view.name}", survey.shots.size >= MANY_SHOTS, null, model.revision, survex, view, session.facing) {
         runCatching {
             val shots = survey.shots
             val current = survex != null && survex.isFor(survey.info, shots)
@@ -560,6 +562,8 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
     // The eraser: the points it has taken so far in this stroke (by item id), and where it is on screen.
     var erased by remember { mutableStateOf<Map<Long, Set<Int>>>(emptyMap()) }
     var eraserAt by remember { mutableStateOf<Offset?>(null) }
+    // Only whether it is down, for the drawing: where it is changes with every move.
+    val erasing by remember { derivedStateOf { eraserAt != null } }
     var dragged by remember { mutableStateOf<SketchItem?>(null) }
     val density = LocalDensity.current.density
     val radial = Field.look.layout == Setout.RADIAL
@@ -638,6 +642,8 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
     Box(Modifier.fillMaxSize()) {
         Canvas(
             Modifier.fillMaxSize()
+                // Kept as a picture of its own: while only the line over it grows, the phone shows it again as it is.
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                 .testTag(SKETCH_CANVAS_TAG)
                 .onSizeChanged {
                     // Turned or resized, the window keeps the same place in its middle. A panel opening
@@ -838,16 +844,7 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
                     } else drawItem(draw)
                 }
                 // Erasing: every point the eraser can take, and in red the ones it has taken.
-                if (ui.mode == SketchMode.ERASE || eraserAt != null) drawErasePoints(items, erased, k, hair)
-                // The stroke being drawn.
-                if (stroke.size >= 2) {
-                    val path = Path().apply {
-                        moveTo(stroke[0].x.toFloat() * k, stroke[0].y.toFloat() * k)
-                        for (i in 1 until stroke.size) lineTo(stroke[i].x.toFloat() * k, stroke[i].y.toFloat() * k)
-                    }
-                    val w = (ui.toolbar.weights.getOrNull(ui.weight)?.weight ?: 2.0) * renderer.inkUnit * CM
-                    drawPath(path, Field.accent, style = Stroke(width = max(w.toFloat(), 2.5f * hair), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
+                if (ui.mode == SketchMode.ERASE || erasing) drawErasePoints(items, erased, k, hair)
                 // The chosen item: its points, for moving them.
                 val sel = ui.selected?.let { id -> (dragged?.takeIf { it.id == id }) ?: items.firstOrNull { it.id == id } }
                 if (sel != null && ui.mode == SketchMode.EDIT) {
@@ -891,7 +888,23 @@ private fun SketchCanvas(session: SketchSession, ui: SketchUi, centreline: Sketc
                     n++
                 }
             }
-            // The eraser's edge, on top of everything, while it is down.
+        }
+        // The line being drawn, and the eraser's edge while it is down: over the drawing in a layer of their own, so the
+        // drawing under them isn't drawn again for every move of the pen.
+        Canvas(Modifier.fillMaxSize()) {
+            val px = density
+            val line = stroke
+            if (line.size >= 2) withTransform({
+                translate(pan.x, pan.y)
+                scale(scale / CM, scale / CM, pivot = Offset.Zero)
+            }) {
+                val path = Path().apply {
+                    moveTo(line[0].x.toFloat() * CM, line[0].y.toFloat() * CM)
+                    for (i in 1 until line.size) lineTo(line[i].x.toFloat() * CM, line[i].y.toFloat() * CM)
+                }
+                val w = (ui.toolbar.weights.getOrNull(ui.weight)?.weight ?: 2.0) * renderer.inkUnit * CM
+                drawPath(path, Field.accent, style = Stroke(width = max(w.toFloat(), 2.5f * px / scale * CM), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
             eraserAt?.let { at ->
                 val r = ERASER_DP * px
                 drawCircle(Field.text.copy(alpha = 0.12f), radius = r, center = at)

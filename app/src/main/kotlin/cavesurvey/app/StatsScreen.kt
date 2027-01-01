@@ -39,7 +39,7 @@ private val statsDate = DateTimeFormatter.ofPattern("d MMM yyyy")
 fun SurveyStatsScreen(model: AppModel, pane: Boolean = false) {
     val survey = model.survey ?: return
     val survex = model.survex
-    val stats = rememberWorkedOut<SurveyStats?>(survey.shots.size >= MANY_SHOTS, null, model.revision, survex) {
+    val stats = rememberWorkedOut<SurveyStats?>(model.worked, "stats", survey.shots.size >= MANY_SHOTS, null, model.revision, survex) {
         SurveyStats.of(survey.info, survey.shots, survex)
     }
     val back: (() -> Unit)? = if (pane) null else { { model.closeStats() } }
