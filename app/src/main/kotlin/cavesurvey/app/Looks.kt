@@ -103,7 +103,7 @@ object Looks {
      * window has room, with a rail to switch; dark ink on paper for daylight and a desk.
      */
     val SIDE = Look(
-        "side", "Side by side", "List, plot and sketch next to each other, light like paper", Setout.SIDE, light = true,
+        "side", "Side by side", "List, plot and sketch next to each other, every button in sight", Setout.SIDE, light = true,
         background = Color(0xFFFBFAF6), surface = Color(0xFFFFFFFF), panel = Color(0xFFF2F0EA),
         raised = Color(0xFFE6E3DA), line = Color(0xFFD8D4C8),
         text = Color(0xFF14181B), muted = Color(0xFF525A61), accent = Color(0xFFB04A00), onAccent = Color(0xFFFFFFFF),
@@ -138,7 +138,7 @@ object Looks {
      * short move. The colours and the shot list are the classic look's.
      */
     val RADIAL = Look(
-        "radial", "Radial", "No toolbars: small round buttons that open a ring", Setout.RADIAL,
+        "radial", "Radial", "No toolbars: round buttons that open a ring", Setout.RADIAL,
         background = CLASSIC.background, surface = CLASSIC.surface, panel = CLASSIC.panel, raised = CLASSIC.raised, line = CLASSIC.line,
         text = CLASSIC.text, muted = CLASSIC.muted, accent = CLASSIC.accent, onAccent = CLASSIC.onAccent,
         good = CLASSIC.good, info = CLASSIC.info, warnBg = CLASSIC.warnBg, warnText = CLASSIC.warnText, danger = CLASSIC.danger,
@@ -146,10 +146,10 @@ object Looks {
     )
 
     /** The look the app opens in until another is picked. */
-    val START = RADIAL
+    val START = SIDE
 
     /** In the order the chooser shows them. */
-    val all: List<Look> = listOf(RADIAL, CLASSIC, BIG, SIDE, NIGHT)
+    val all: List<Look> = listOf(SIDE, CLASSIC, BIG, RADIAL, NIGHT)
 
     fun of(id: String?): Look = all.firstOrNull { it.id == id } ?: START
 }

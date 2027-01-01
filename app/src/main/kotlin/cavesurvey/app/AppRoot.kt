@@ -24,6 +24,11 @@ class HomeActions(
     val setSideways: (Boolean) -> Unit = {},
     val pickCard: () -> Unit = {},
     val setLook: (Look) -> Unit = {},
+    /**
+     * Turns the screen sideways now, or upright again, for the Side by side look; null where that isn't the
+     * app's to do: on a computer, in a split screen, or when the screen turns with the device anyway.
+     */
+    val turn: (() -> Unit)? = null,
 )
 
 /** The screen the app is on, set out as the look now chosen does it. */
@@ -61,7 +66,7 @@ fun AppRoot(model: AppModel, onAskPermission: () -> Unit, home: HomeActions = Ho
             AllStatsScreen(model)
         }
         Screen.Shots, Screen.Plot, Screen.Sketch, Screen.SurveyStats -> when (Field.look.layout) {
-            Setout.SIDE -> SideShell(model)
+            Setout.SIDE -> SideShell(model, home.turn)
             else -> OneScreen(model, s)
         }
     }

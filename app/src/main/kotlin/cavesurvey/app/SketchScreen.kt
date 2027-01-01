@@ -242,7 +242,8 @@ fun SketchScreen(model: AppModel, ui: SketchUi = remember { SketchUi(Toolbar.loa
         else Column(Modifier.fillMaxSize()) {
             // Big buttons still all fit across a small phone: seven tools at most in a row.
             val tool = if (wide) Dp.Unspecified else (width - 16.dp - 12.dp) / 7
-            CompositionLocalProvider(LocalToolWidth provides tool) { TopBar(model, session, ui, wide, pane, nameFits = !wide || width >= (Field.button + 2.dp) * 15 + 110.dp) }
+            if (Field.look.layout == Setout.SIDE) SideTopBar(model, session, ui, width)
+            else CompositionLocalProvider(LocalToolWidth provides tool) { TopBar(model, session, ui, wide, pane, nameFits = !wide || width >= (Field.button + 2.dp) * 15 + 110.dp) }
             HorizontalDivider(color = Field.line)
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
@@ -322,6 +323,67 @@ private fun TopBar(model: AppModel, session: SketchSession, ui: SketchUi, wide: 
         if (ui.scrapsOpen) ScrapStrip(session, ui)
     }
 }
+
+/**
+ * The Side by side sketch's tools, every one a button in sight. What is used stroke by stroke (the five tools,
+ * joining, undo and redo) stands together, and so does what is about the whole drawing (the three views,
+ * scraps, settings and sending a picture). On one row where there is room, otherwise on two.
+ */
+@Composable
+private fun SideTopBar(model: AppModel, session: SketchSession, ui: SketchUi, width: Dp) {
+    val status = statusOf(session)
+    val share = rememberPictureShare(model, session.view) { session.notice = it }
+    val each = Field.button + 2.dp
+    val strokes: @Composable () -> Unit = {
+        ModeTools(session, ui)
+        Spacer(Modifier.size(4.dp))
+        JoinToggle(session, ui)
+    }
+    val undo: @Composable () -> Unit = {
+        IconTool(SketchIcons.undo, "Undo", { ui.selected = null; session.undo() }, enabled = session.canUndo)
+        IconTool(SketchIcons.redo, "Redo", { ui.selected = null; session.redo() }, enabled = session.canRedo)
+    }
+    val whole: @Composable () -> Unit = {
+        for (v in SketchView.entries) IconTool(viewIcon(v), viewMenuLabel(v), { if (model.sketchView != v) { ui.selected = null; model.sketchView = v } }, on = model.sketchView == v)
+        if (session.view == SketchView.PROJECTED) IconTool(SketchIcons.facing, session.facing?.let { "Facing ${cavesurvey.core.plot.bearingLabel(it)}" } ?: "Facing",
+            { ui.facingOpen = true }, on = ui.facingOpen, solid = false)
+        Spacer(Modifier.size(4.dp))
+        IconTool(SketchIcons.scraps, "Scraps: ${session.nameOf(session.scrap)}", { ui.scrapsOpen = !ui.scrapsOpen },
+            on = ui.scrapsOpen, solid = false, badge = "${session.scraps.indexOf(session.scrap) + 1}")
+        IconTool(SketchIcons.settings, "Drawing settings", { ui.panel = if (ui.panel == BarPanel.SETTINGS) null else BarPanel.SETTINGS },
+            on = ui.panel == BarPanel.SETTINGS, solid = false, badge = if (session.warnings.isNotEmpty()) "!" else null)
+        IconTool(ShotListIcons.export, "Share this view as a picture", share)
+    }
+    val name: @Composable (Modifier) -> Unit = { m ->
+        Column(m.padding(horizontal = 4.dp)) {
+            Text(model.survey?.info?.name ?: "", style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                color = Field.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(status, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                color = if (session.unsaved > 0) Field.danger else Field.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (session.unsaved > 0) IconTool(SketchIcons.warning, "Not saved: save again", { session.retry() }, tint = Field.danger)
+    }
+    // Room for every button there can be, Facing and the warning too, so nothing moves about when one comes or goes.
+    val one = width >= each * 16 + 40.dp + NAME_ROOM
+    val beside = Arrangement.spacedBy(2.dp)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (one) Row(horizontalArrangement = beside, verticalAlignment = Alignment.CenterVertically) {
+            name(Modifier.weight(1f)); strokes(); undo(); Spacer(Modifier.size(12.dp)); whole()
+        } else {
+            Row(horizontalArrangement = beside, verticalAlignment = Alignment.CenterVertically) {
+                // The smallest phones have no room for the name; it is on the shot list.
+                if (width >= each * 8 + 24.dp + NAME_ROOM) name(Modifier.weight(1f))
+                else { if (session.unsaved > 0) IconTool(SketchIcons.warning, "Not saved: save again", { session.retry() }, tint = Field.danger); Spacer(Modifier.weight(1f)) }
+                whole()
+            }
+            Row(horizontalArrangement = beside, verticalAlignment = Alignment.CenterVertically) { strokes(); Spacer(Modifier.weight(1f)); undo() }
+        }
+        if (ui.scrapsOpen) ScrapStrip(session, ui)
+    }
+}
+
+/** The least room worth showing a survey's name in. */
+private val NAME_ROOM = 64.dp
 
 /**
  * The scraps of this view, one button each, then New scrap and what the other scraps show
@@ -1323,6 +1385,20 @@ private fun SymbolBar(session: SketchSession, ui: SketchUi) {
     BoxWithConstraints(Modifier.fillMaxWidth().background(Field.panel).padding(horizontal = 8.dp, vertical = 2.dp)) {
         // One row, unless the look's buttons are so big that fewer than three symbols would show.
         val others = (Field.button + 2.dp) * 5 + 14.dp
+        // Side by side has no ring or second page to find a symbol on, so on a phone the row of symbols gets the
+        // whole width, and how lines look stays at the right under it.
+        if (Field.look.layout == Setout.SIDE && maxWidth - others < 54.dp * 5) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row { SymbolRow(session, ui, Modifier.fillMaxWidth()) }
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RowButton(ui); AllSymbolsButton(session, ui)
+                    Text(toolName(session, ui.slot), Modifier.weight(1f).padding(horizontal = 6.dp), style = MaterialTheme.typography.labelLarge,
+                        color = Field.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    LineLook(ui)
+                }
+            }
+            return@BoxWithConstraints
+        }
         if (Field.look.bigTools && maxWidth - others < 54.dp * 3) Column(Modifier.padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { SymbolPicks(session, ui) }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1344,18 +1420,29 @@ private fun drawWith(ui: SketchUi, s: Slot) { ui.slot = s; ui.mode = SketchMode.
 /** The row button, the row's symbols, and the button for all of them. */
 @Composable
 private fun RowScope.SymbolPicks(session: SketchSession, ui: SketchUi) {
-    val rows = ui.toolbar.rows.size
+    RowButton(ui)
+    SymbolRow(session, ui, Modifier.weight(1f))
+    AllSymbolsButton(session, ui)
+}
+
+/** Steps through the rows of symbols: A, B, … then Quick, then back to A. */
+@Composable
+private fun RowButton(ui: SketchUi) {
     val rowName = if (ui.row < 0) "Quick" else "Row ${'A' + ui.row}"
-    // Steps A, B, … then Quick, then back to A.
     IconTool(null, "Symbols: $rowName. Tap for the next row", {
         ui.row = when {
             ui.row < 0 -> 0
-            ui.row + 1 < rows -> ui.row + 1
+            ui.row + 1 < ui.toolbar.rows.size -> ui.row + 1
             else -> -1
         }
     }, glyph = if (ui.row < 0) "Q" else "${'A' + ui.row}", solid = false)
+}
+
+/** The symbols of the row now showing, one tap each to draw with. */
+@Composable
+private fun SymbolRow(session: SketchSession, ui: SketchUi, modifier: Modifier) {
     val slots = if (ui.row < 0) ui.toolbar.quick else ui.toolbar.rows.getOrElse(ui.row) { emptyList() }
-    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(if (Field.look.bigTools) 6.dp else 2.dp),
+    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(if (Field.look.bigTools) 6.dp else 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
         for (s in slots) {
             val sym = session.library.get(s.kind, s.thName)
@@ -1363,6 +1450,10 @@ private fun RowScope.SymbolPicks(session: SketchSession, ui: SketchUi) {
                 content = if (sym != null) { { SymbolIcon(sym, session.renderer, Modifier.size(width = 44.dp, height = 26.dp)) } } else null)
         }
     }
+}
+
+@Composable
+private fun AllSymbolsButton(session: SketchSession, ui: SketchUi) {
     IconTool(SketchIcons.more, "All symbols and changing the rows (now ${toolName(session, ui.slot)})",
         { ui.panel = if (ui.panel == BarPanel.SYMBOLS) null else BarPanel.SYMBOLS },
         on = ui.panel == BarPanel.SYMBOLS, solid = false)

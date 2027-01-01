@@ -321,6 +321,10 @@ private fun shotText() = MaterialTheme.typography.bodyMedium.copy(fontSize = Loc
 @Composable
 private fun noteText() = MaterialTheme.typography.bodySmall.copy(fontSize = Field.look.numbers * 0.8f)
 
+/** The headings stay small in every look: they are read once, the numbers all day. */
+@Composable
+private fun headingText() = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp)
+
 /** How the table fits its window: the columns' shares of the width, and the size of what is in them. */
 private class TableFit(val columns: List<Float>, val numbers: TextUnit)
 private val LocalFit = compositionLocalOf { TableFit(evenColumns, 15.sp) }
@@ -344,10 +348,12 @@ private fun tableFit(shots: List<Shot>, facts: ShotListFacts, width: Dp, wide: B
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.bodyMedium
     val density = LocalDensity.current
-    // What each column needs at the look's size, with a gap before the next.
+    val heading = headingText()
+    // What each column needs at the look's size, or for its heading, with a gap before the next.
     val needs = remember(longest, size, style, density) {
         longest.first.mapIndexed { i, t ->
-            val w = measurer.measure(t, style.copy(fontSize = size, fontWeight = if (i < 2) FontWeight.SemiBold else null), maxLines = 1, softWrap = false).size.width
+            val w = maxOf(measurer.measure(t, style.copy(fontSize = size, fontWeight = if (i < 2) FontWeight.SemiBold else null), maxLines = 1, softWrap = false).size.width,
+                if (i < 2) measurer.measure(if (i == 0) "FROM" else "TO", heading, maxLines = 1, softWrap = false).size.width else 0)
             val badge = if (i == 1 && longest.second > 0) (30 + 7 * longest.second.toString().length).dp else 0.dp
             with(density) { w.toDp() } + badge + 6.dp
         }
@@ -420,8 +426,7 @@ fun ShotTable(model: AppModel, view: ShotView, dialogs: ShotDialogs, modifier: M
     }
     BoxWithConstraints(modifier.testTag(SHOTS_TAG)) { CompositionLocalProvider(LocalFit provides tableFit(view.shots, facts, maxWidth, wide)) { Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
-            // The headings stay small in every look: they are read once, the numbers all day.
-            val heading = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp)
+            val heading = headingText()
             listOf("FROM", "TO", "DIST ${Lengths.short(unit)}", "AZI °", "INC °").forEachIndexed { i, h ->
                 Text(h, Modifier.weight(columns[i]), style = heading, maxLines = 1, softWrap = false, color = Field.muted,
                     textAlign = if (i >= 2) TextAlign.End else TextAlign.Start)
@@ -432,11 +437,11 @@ fun ShotTable(model: AppModel, view: ShotView, dialogs: ShotDialogs, modifier: M
                 style = MaterialTheme.typography.labelMedium, color = Field.muted)
         }
         if (noShots) {
-            Text("No shots yet. Tap the instrument button at the top right to connect, or " +
+            Text("No shots yet. Tap the instrument button to connect, or " +
                 (if (ringed) "tap the round button and then Add to type one in." else "tap the + button to type one in."), Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyLarge, color = Field.muted)
         } else if (rows.isEmpty() && facts !== ShotListFacts.NONE) {
-            Text("Only splays so far, and they are hidden. " + (if (ringed) "Tap the round button and then Splays to show them." else "Tap the splay button at the top to show them."), Modifier.padding(16.dp),
+            Text("Only splays so far, and they are hidden. " + (if (ringed) "Tap the round button and then Splays to show them." else "Tap the splay button to show them."), Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyLarge, color = Field.muted)
         }
         // Go to the newest shot when one arrives; an edit or a delete leaves the list where it is. In here

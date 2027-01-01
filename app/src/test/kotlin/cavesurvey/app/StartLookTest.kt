@@ -1,6 +1,7 @@
 package cavesurvey.app
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -36,11 +37,11 @@ import org.robolectric.shadows.ShadowDialog
 import java.time.Duration
 import java.time.LocalDate
 
-/** Radial is the look the app opens in, and its Surveys screen does all that the toolbar did. */
+/** Side by side is the look the app opens in, and its Sideways button turns the screen; Radial's Surveys screen does all that the toolbar did. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [28], qualifiers = "w411dp-h891dp-port-mdpi")
-class RadialStartTest {
+class StartLookTest {
     @get:Rule val compose = createComposeRule()
     private val app get() = RuntimeEnvironment.getApplication() as CaveSurveyApp
 
@@ -53,22 +54,38 @@ class RadialStartTest {
         return Field.look.also { window.destroy() }
     }
 
-    @Test fun aNewInstallOpensInRadial() = assertEquals(Looks.RADIAL, openedIn())
+    @Test fun aNewInstallOpensInSideBySide() = assertEquals(Looks.SIDE, openedIn())
 
-    /** Someone who had picked another look in an earlier build gets Radial once; what they pick after that stays. */
+    /** Someone who had Radial, or had picked another look in an earlier build, gets Side by side once; what they pick after that stays. */
     @Test
-    fun theUpdateOpensInRadialAndAPickAfterItStays() {
-        for (before in listOf("classic", "side", "big", "night")) {
+    fun theUpdateOpensInSideBySideAndAPickAfterItStays() {
+        for (name in listOf("look", "look_picked")) for (before in listOf("classic", "radial", "big", "night")) {
             // As the builds before this one wrote it, on the device.
             val saved = app.getSharedPreferences("cave-survey", Context.MODE_PRIVATE)
-            saved.edit().clear().putString("look", before).putBoolean("allow_sideways", true).commit()
-            assertEquals("updated from $before", Looks.RADIAL, openedIn())
+            saved.edit().clear().putString(name, before).putBoolean("allow_sideways", true).commit()
+            assertEquals("updated from $before", Looks.SIDE, openedIn())
             assertTrue("the other settings are as they were", app.allowSideways)
-            app.look = Looks.SIDE
-            repeat(2) { assertEquals("picked after the update", Looks.SIDE, openedIn()) }
             app.look = Looks.RADIAL
-            assertEquals("and back", Looks.RADIAL, openedIn())
+            repeat(2) { assertEquals("picked after the update", Looks.RADIAL, openedIn()) }
+            app.look = Looks.SIDE
+            assertEquals("and back", Looks.SIDE, openedIn())
         }
+    }
+
+    /** Upright unless someone says otherwise; the Sideways button's turn is kept, and holds only in the look that can turn it back. */
+    @Test
+    fun theScreenTurnsOnlyWhenAsked() {
+        fun asked(): Int = Robolectric.buildActivity(MainActivity::class.java).create().let { w -> w.get().requestedOrientation.also { w.destroy() } }
+        app.getSharedPreferences("cave-survey", Context.MODE_PRIVATE).edit().clear().commit()
+        assertEquals("to begin with", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, asked())
+        app.turnedSideways = true
+        assertEquals("turned with the button", ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, asked())
+        app.look = Looks.RADIAL
+        assertEquals("a look without the button", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, asked())
+        app.look = Looks.SIDE; app.allowSideways = true
+        assertEquals("turning with the device", ActivityInfo.SCREEN_ORIENTATION_FULL_USER, asked())
+        app.allowSideways = false; app.turnedSideways = false
+        assertEquals("turned back", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, asked())
     }
 
     private fun surveys(names: Int): AppModel {

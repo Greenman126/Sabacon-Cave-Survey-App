@@ -44,6 +44,11 @@ class LookUseTest {
     @Test fun aShotCanBeTypedInOnAPhone() { val walk = open(); for (l in Looks.all) walk.aShotCanBeTypedIn(l, 411, 891) }
     @Test fun aShotCanBeTypedInOnALargeScreen() { val walk = open(); for (l in Looks.all) walk.aShotCanBeTypedIn(l, 1280, 800) }
 
+    @Test fun sideBySideHasEveryButtonInSight() {
+        val walk = open()
+        for ((w, h) in listOf(360 to 640, 411 to 891, 600 to 960, 800 to 1280, 740 to 336, 891 to 411, 960 to 600, 1280 to 800, 1900 to 1060)) walk.everyButtonIsInSight(w, h)
+    }
+
     @Test fun theRingTurnsThePlotOnAPhone() = open().theRingTurnsThePlot(411, 891)
     @Test fun theRingTurnsThePlotOnALargeScreen() = open().theRingTurnsThePlot(1280, 800)
 

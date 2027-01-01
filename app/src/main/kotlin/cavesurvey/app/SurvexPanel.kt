@@ -100,7 +100,9 @@ fun totalsLine(st: SurveyStats): String {
  * Tap it for loop closures and messages.
  */
 @Composable
-fun SurvexStrip(model: AppModel, modifier: Modifier = Modifier) {
+fun SurvexStrip(model: AppModel, modifier: Modifier = Modifier,
+                /** One line, for a phone held sideways: the length, or what Survex found wrong. */
+                slim: Boolean = false) {
     val survey = model.survey ?: return
     val r = model.survex
     // Quick here: AppModel has already asked it about these shots, off the screen's thread.
@@ -112,12 +114,20 @@ fun SurvexStrip(model: AppModel, modifier: Modifier = Modifier) {
     val line = survexLine(r, model.survexBusy, current, stats, bad)
     var open by remember { mutableStateOf(false) }
     Column(
-        modifier.fillMaxWidth().heightIn(min = Field.touch)
+        modifier.fillMaxWidth().heightIn(min = if (slim) 30.dp else Field.touch)
             .background(Field.raised, RoundedCornerShape(Field.corner))
             .clickable(enabled = line.hasDetails) { open = true }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = if (slim) 2.dp else 6.dp),
         verticalArrangement = Arrangement.Center,
     ) {
+        if (slim) Row(verticalAlignment = Alignment.CenterVertically) {
+            Dot(line.colour)
+            Spacer(Modifier.size(8.dp))
+            val well = line.colour == Field.good || line.colour == Field.muted
+            FitText(if (well && stats != null) totalsLine(stats) else line.text, MaterialTheme.typography.labelLarge,
+                if (line.colour == Field.danger) Field.danger else Field.text, Modifier.weight(1f))
+            return@Column
+        }
         FitText(stats?.let { totalsLine(it) } ?: "Adding up…", MaterialTheme.typography.titleMedium, Field.text)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(line.colour)

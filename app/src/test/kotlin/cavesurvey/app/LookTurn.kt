@@ -60,9 +60,7 @@ class LookTurn(
                 assertTrue("$at: a plot is there too", !has(PLOT_TAG))
                 assertTrue("$at: a sketch is there too", !has(SKETCH_CANVAS_TAG))
                 assertTrue("$at: the figures are there too", !shown("Statistics") || look.layout == Setout.CLASSIC)
-                // Side by side has its narrow column of places to go; nothing else is beside the list.
-                val rail = if (look.layout == Setout.SIDE && w >= RAIL.value) 77 else 0
-                assertEquals("$at: the list's width", w - rail, table().size.width)
+                assertEquals("$at: the list's width", w, table().size.width)
             }
         }
     }
@@ -74,6 +72,23 @@ class LookTurn(
             turn(1480, 924); assertTrue("sideways, the plot is beside the list", has(SHOTS_TAG) && has(PLOT_TAG))
             turn(924, 1480); assertTrue("upright, only the list", has(SHOTS_TAG) && !has(PLOT_TAG))
         }
+    }
+
+    /** From a small phone up, sideways means the list and something beside it; the list can be put away and brought back. */
+    fun everyPhoneSidewaysHasTwoPanes() {
+        for ((w, h) in listOf(740 to 336, 840 to 363, 891 to 411, 960 to 600, 1280 to 800)) {
+            checks.show(LookCase(Looks.SIDE, "sideways", w, h, "shots")); settle()
+            assertTrue("$w x $h: the list and the plot", has(SHOTS_TAG) && has(PLOT_TAG))
+            tap("Shots"); assertTrue("$w x $h: the plot alone", !has(SHOTS_TAG) && has(PLOT_TAG))
+            tap("Shots"); assertTrue("$w x $h: both again", has(SHOTS_TAG) && has(PLOT_TAG))
+            tap("Sketch"); assertEquals("$w x $h: the list beside the sketch", h >= 480, has(SHOTS_TAG)); assertTrue(has(SKETCH_CANVAS_TAG))
+            tap("Shots"); assertEquals("$w x $h: its button changes that", h < 480, has(SHOTS_TAG)); assertTrue(has(SKETCH_CANVAS_TAG))
+            val before = checks.turns
+            tap("Upright"); assertEquals("$w x $h: Upright turns the screen", before + 1, checks.turns)
+        }
+        checks.show(LookCase(Looks.SIDE, "upright", 411, 891, "plot")); settle()
+        val before = checks.turns
+        tap("Sideways"); assertEquals("Sideways turns the screen", before + 1, checks.turns)
     }
 
     /** Someone reading the middle of the list, turning the device and back: the same shot is at the top. */

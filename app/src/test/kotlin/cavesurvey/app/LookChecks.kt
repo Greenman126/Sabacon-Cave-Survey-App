@@ -39,7 +39,7 @@ import cavesurvey.core.store.SurveyFolder
 import java.io.File
 import java.time.LocalDate
 
-private const val WINDOW = "window"
+internal const val WINDOW = "window"
 
 /** One screen of one look in one window. */
 data class LookCase(val look: Look, val window: String, val w: Int, val h: Int, val screen: String, val fontScale: Float = 1f,
@@ -68,6 +68,10 @@ class LookChecks(
     /** The window's size now, and the height the keyboard takes of it: a turned window is still the same one. */
     private var size by mutableStateOf(Triple(0, 0, 0))
 
+    /** How often a button asked for the screen to be turned. */
+    var turns = 0
+        private set
+
     fun start() {
         compose.setContent {
             val c = case ?: return@setContent
@@ -82,7 +86,7 @@ class LookChecks(
                 FieldTheme {
                     key(c) {
                         Box(Modifier.requiredSize(w.dp, (h - keyboard).dp).testTag(WINDOW).background(Field.background), contentAlignment = Alignment.TopStart) {
-                            Box(Modifier.fillMaxSize()) { c.content?.invoke() ?: if (c.screen == "surveys") SurveyListScreen(model) else AppRoot(model, {}) }
+                            Box(Modifier.fillMaxSize()) { c.content?.invoke() ?: if (c.screen == "surveys") SurveyListScreen(model) else AppRoot(model, {}, HomeActions(turn = { turns++ })) }
                         }
                     }
                 }

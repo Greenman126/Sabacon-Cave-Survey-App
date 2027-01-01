@@ -331,7 +331,7 @@ fun PlotScreen(
                     toggles(Modifier)
                 }
             }
-            if (frame == PlotFrame.PANE) toggles(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp))
+            if (frame == PlotFrame.PANE) PaneToggles(view, { view = it; selected = null }, showSplays, { showSplays = it }, showLabels, { showLabels = it })
             if (frame == PlotFrame.SCREEN && !wide) {
                 toggles(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = 4.dp))
             }
@@ -367,7 +367,7 @@ fun PlotScreen(
                         },
                         info = {
                             // Over a map only a picked station says anything: the hints would cover it.
-                            if (bars || selected != null) InfoPanel(plot!!, view, selected, unit, bad.isNotEmpty() && selected == null, {
+                            if (bars || selected != null) InfoPanel(plot!!, view, selected, unit, brief = frame == PlotFrame.PANE, bad.isNotEmpty() && selected == null, {
                                 BadLoopNote(bad.first(), survey.info, others = false)
                             }) { station ->
                                 LrudEditor(station, typedLruds[station], sizes?.estimated?.get(station), unit) {
@@ -470,6 +470,37 @@ private fun ViewToggles(
         Spacer(Modifier.size(6.dp))
         ToolButton("Splays", { onSplays(!splays) }, on = splays, solid = false)
         ToolButton("Labels", { onLabels(!labels) }, on = labels, solid = false)
+    }
+}
+
+/**
+ * The plot's buttons as a pane has them: all in sight however narrow it is. The views are words at the left,
+ * splays and station names pictures at the right, lit while they show; where large text leaves no
+ * room for both, the two go under the views.
+ */
+@Composable
+private fun PaneToggles(view: PlotView, onView: (PlotView) -> Unit, splays: Boolean, onSplays: (Boolean) -> Unit, labels: Boolean, onLabels: (Boolean) -> Unit) {
+    val views: @Composable () -> Unit = { for (v in PlotView.entries) ToolButton(v.label, { onView(v) }, on = view == v, pad = 8.dp) }
+    val marks: @Composable () -> Unit = {
+        if (splays) IconTool(ShotListIcons.splays, "Splays shown: tap to hide", { onSplays(false) }, on = true, solid = false)
+        else IconTool(ShotListIcons.splaysHidden, "Splays hidden: tap to show", { onSplays(true) })
+        IconTool(null, if (labels) "Station names shown: tap to hide" else "Station names hidden: tap to show", { onLabels(!labels) }, on = labels, solid = false) {
+            Text("1a", style = MaterialTheme.typography.labelLarge.copy(fontSize = fixed(16)), maxLines = 1)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
+        val measurer = rememberTextMeasurer()
+        val style = MaterialTheme.typography.labelLarge
+        val density = LocalDensity.current
+        val words = remember(style, density) { PlotView.entries.fold(0.dp) { sum, v ->
+            sum + maxOf(Field.touch, with(density) { measurer.measure(v.label, style, maxLines = 1, softWrap = false).size.width.toDp() } + 17.dp) + 4.dp } }
+        val each = Arrangement.spacedBy(4.dp)
+        if (words + (Field.button + 8.dp) * 2 <= maxWidth) Row(Modifier.fillMaxWidth(), horizontalArrangement = each, verticalAlignment = Alignment.CenterVertically) {
+            views(); Spacer(Modifier.weight(1f)); marks()
+        } else Column {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = each) { views() }
+            Row(horizontalArrangement = each) { marks() }
+        }
     }
 }
 
@@ -731,6 +762,8 @@ private fun PlotCanvas(
 
 @Composable
 private fun InfoPanel(plot: PlotData, view: PlotView, selected: String?, unit: String,
+                      /** Only what someone asked about or has to know; with nothing of either the drawing has the room. */
+                      brief: Boolean,
                       /** A loop closes badly: [badLoop] says so in place of the plain line about the miss. */
                       bad: Boolean, badLoop: @Composable () -> Unit,
                       lrud: @Composable (String) -> Unit) {
@@ -748,12 +781,13 @@ private fun InfoPanel(plot: PlotData, view: PlotView, selected: String?, unit: S
         // The loop to check says enough at once, and takes the room.
         if (bad) return@buildList
         val worst = layout.misclosures.maxByOrNull { it.relative }
-        if (worst != null) {
+        if (worst != null && !brief) {
             val others = layout.misclosures.size - 1
             add("Loop ${worst.from}–${worst.to} misses by ${len(worst.error.length, 2)} $u " +
                 "(${fmt(worst.relative * 100, 1)}%)" + if (others > 0) ", and ${plural(others, "other loop")}" else "")
         }
         addAll(layout.notes)
+        if (brief) return@buildList
         if (s == null) add(when (view) {
             PlotView.PLAN -> "Tap a station to see where it is and its passage size."
             PlotView.PROFILE -> "Extended profile, unrolled left to right."
@@ -764,6 +798,7 @@ private fun InfoPanel(plot: PlotData, view: PlotView, selected: String?, unit: S
         add(if (layout.method == SimpleTraverse.METHOD) "Simple traverse for now, loops not adjusted. Survex comes later."
             else "Positions: ${layout.method}.")
     }
+    if (lines.isEmpty() && !bad) return
     Column(
         Modifier.background(Field.panel.copy(alpha = 0.92f), RoundedCornerShape(Field.corner)).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),

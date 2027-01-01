@@ -64,6 +64,10 @@ are 0.4 mm and point symbols about 3 mm across.
 
 ## Using it
 
+This is the set-out every look but Radial shares. Side by side, the look the app opens in, has the three views as
+buttons of their own, a button to send the view as a picture, and on a phone a whole row for the
+symbols (see [LOOKS.md](LOOKS.md)).
+
 The screen keeps its controls to thin rows of icons, so the drawing gets the room: the tools
 at the top, symbol picking and how new lines look at the bottom. Holding any icon shows its name; a tap always does
 the job, so nothing needs a long press with gloves.

@@ -1,20 +1,21 @@
 # The app's looks
 
-The whole app draws in any of five looks. It opens in **Radial**, picked on 29 Dec 2026. Another is
+The whole app draws in any of five looks. It opens in **Side by side**, rebuilt on 1 Jan 2027 to take
+over from Radial (29 Dec 2026), whose ring of buttons was not liked. Another is
 under **Look** on the Surveys screen: on the round button's ring in Radial, behind **More** in Big buttons
 and Night. It changes at once and is remembered. The surveys, sketches,
 exports and prints are the same in every look: only the screen changes.
 
 | Look | For | Set-out |
 |---|---|---|
+| **Side by side** | everything: a phone or tablet upright, and two panes sideways | every button in sight; upright one pane with the places to go along the bottom; sideways the shot list beside the plot, the sketch or the figures; dark ink on paper white, or light on dark when Android is set to dark |
 | **Radial** | sketching, small screens, anyone who wants the toolbars gone | the list or the drawing fills the window; one or two small round buttons open a ring of eight |
 | Classic | the look the app had first | one screen at a time, small buttons along the top |
 | **Big buttons** | wet gloves, mud, moving about | the things done at every station are large named buttons at the bottom edge (the right edge sideways), the last shot is read back in large numbers |
-| **Side by side** | a desk, daylight, a laptop or a large tablet | dark ink on paper white; list, plot and sketch next to each other sideways, as many as the window has room for; upright one at a time |
 | **Night** | the dark, with eyes used to it | the plot fills the screen and the rest floats over it, in red and amber only |
 
-Radial opens once even on a device where another look was picked while they were being compared; what is
-picked after that stays (`CaveSurveyApp.look`, `RadialStartTest`). Code: `Looks.kt` (every colour and size), `BigScreens.kt`,
+Side by side opens once even on a device where another look was picked in an earlier build; what is
+picked after that stays (`CaveSurveyApp.look`, `StartLookTest`). Code: `Looks.kt` (every colour and size), `BigScreens.kt`,
 `SideScreens.kt`, `MapScreen.kt`, `RadialScreens.kt` with `Ring.kt` and `RingShape.kt`; all other screens are shared and read their sizes from the look.
 
 ## What was wrong with the screens before
@@ -47,11 +48,40 @@ All but the first three were faults in any look, so they are fixed in Classic to
 | Light mode reads better with normal sight, more so in small text | [Nielsen Norman Group](https://www.nngroup.com/articles/dark-mode/) | Side by side, whose text is the smallest, is light; it goes dark when Android is set to dark |
 | In the dark, light on dark is read faster and red dazzles least | [Rempel et al.](https://web.uvic.ca/~agrempel/night_display.pdf) (5 people), [Mantiuk et al. 2009](https://www.cl.cam.ac.uk/~rkm38/pdfs/mantiuk09dcnliv.pdf) | Night: red and amber on black |
 | Red's advantage for eyes used to the dark is small, and red light takes colour coding away | [Report AD0779407](https://apps.dtic.mil/sti/pdfs/AD0779407.pdf) | In Night, what colour says elsewhere is said in words, by a filled or hollow dot, or by brightness; and it is not the look to pick for everything |
-| Lists beside their details from 840 dp wide, a rail in place of a bar from 600 dp | [Android's window sizes](https://developer.android.com/develop/adaptive-apps/guides/use-window-size-classes) and [layouts](https://developer.android.com/develop/adaptive-apps/guides/canonical-layouts) | Side by side: a rail from 600 dp; sideways two panes from 840, three from 1400 |
+| Lists beside their details from 840 dp wide, a rail in place of a bar from 600 dp | [Android's window sizes](https://developer.android.com/develop/adaptive-apps/guides/use-window-size-classes) and [layouts](https://developer.android.com/develop/adaptive-apps/guides/canonical-layouts) | Side by side: sideways a rail, two panes from 700 dp (a phone on its side) and three from 1400; upright a bar |
 
 Two cautions. The button studies were done with bare fingers on phones, mostly on level ground;
 the one with gloves could be read only as an abstract. And none of this has been tried in a cave
 yet: that is the test that counts.
+
+## Side by side
+
+Rebuilt because the ring of quick buttons in Radial was not liked. So there is no
+ring, no round button and no "…" in it: what an open survey can do has a button of its own on
+the screen it belongs to, and none has to be scrolled to.
+
+- **The places to go** (Shots, Plot, Sketch, Stats) are on every screen of a survey, the sketch too, in the same
+  order: along the bottom edge upright, down the left edge sideways, where height is short.
+- **Upright** there is one pane, so the shot screen is only the shots, on a large tablet too.
+- **Sideways** the shot list stays at the left and what was picked stands beside it, from a window
+  700 dp wide, which nearly every phone has. **Shots** puts the list away to give the
+  other pane the room, and brings it back. Beside a sketch it starts put away on a phone, in sight on a
+  tablet. From 1400 dp there is a third pane.
+- **Sideways** and **Upright** at the end of those places turn the screen at once, however the device is held. The app
+  otherwise stays upright, so without this button two panes would never
+  be seen. The button isn't there when the screen already turns with the device (**Auto turn** on the
+  Surveys screen), in a split screen or on a computer.
+- **Shots**: what is about the survey is at the top (name, details, instrument), what is about the shots at
+  the foot near the thumb (next leg, splays, export, add).
+- **Plot**: the four views as words, splays and station names as pictures at the right. No hints lie over the
+  drawing; only a picked station, a badly closing loop or something wrong says anything.
+- **Sketch**: stroke tools, joining, undo and redo in one group; the three views, scraps, settings and
+  sending a picture in another. On a phone the symbols have a whole row, so seven show rather than two,
+  with smooth, preset and weight still at the bottom right.
+- **Surveys**: stats, import, look and auto turn are in the same bar or rail.
+
+What it costs: on a phone upright the bars leave the drawing 74% of the screen, where Classic leaves 85% and
+Radial all of it.
 
 ## Radial
 
@@ -107,13 +137,13 @@ Phone is 411 x 891 dp, tablet 960 x 600 dp, laptop 1920 x 1080 dp.
 
 | | Classic | Big buttons | Side by side | Night | Radial |
 |---|---|---|---|---|---|
-| Add button, mm | 6.4 x 6.4 | **14.8 x 11.4** | 6.0 x 6.0 | 14.3 x 9.2 | 8.3 round, on the ring |
+| Add button, mm | 6.4 x 6.4 | **14.8 x 11.4** | 9.8 x 6.0 | 14.3 x 9.2 | 8.3 round, on the ring |
 | Sketch tools, mm | 6.4 | **8.9** | 6.0 | 7.6 | 8.3 round, on the ring |
-| Shots in view: phone, tablet, laptop | 24, 18, 34 | 12, 11, 22 | 23, 16, 32 | 8, 7, 21 | **25**, 16, 32 |
-| Room to draw: phone, tablet, laptop | 85%, 85%, 91% | 68%, 79%, 88% | 85%, 78%, 45% beside the list and profile | 72%, 82%, 90% | **100%** |
-| The same less the buttons floating over it | 83%, 84%, 91% | 65%, 77%, 88% | 84%, 78%, 45% | 70%, 81%, 90% | **98%, 99%, 99%** |
-| Buttons on the sketch screen of a phone | 29 | 29 | 29 | 29 | **3** |
-| Touches to pick a tool or symbol, phone and tablet | 1.6, **1.2** | as Classic | as Classic | as Classic | 2.2, or **1.0** once flicked |
+| Shots in view: phone, tablet, laptop | 24, 18, 34 | 12, 11, 22 | 23, 15, 32 | 8, 7, 21 | **25**, 16, 32 |
+| Room to draw: phone, tablet, laptop | 85%, 85%, 91% | 68%, 79%, 88% | 74%, 43% beside the list (79% without it), 45% beside the list and profile | 72%, 82%, 90% | **100%** |
+| The same less the buttons floating over it | 83%, 84%, 91% | 65%, 77%, 88% | 73%, 43%, 45% | 70%, 81%, 90% | **98%, 99%, 99%** |
+| Buttons on the sketch screen of a phone | 29 | 29 | 36 | 29 | **3** |
+| Touches to pick a tool or symbol, phone and tablet | 1.6, **1.2** | as Classic | as Classic or fewer on a phone, where seven symbols show | as Classic | 2.2, or **1.0** once flicked |
 | Words against the page (21 is black on white) | 15.6 | **21.0** | 17.1 | 8.4 | 15.6 |
 | Light given off, against an all-white screen | 1.4 to 2.6% | 1.1 to 3.6% | 89 to 92% | **0.5 to 1.4%** | as Classic, or a little less |
 | Blue light, against an all-white screen | 1.7 to 2.8% | 1.1 to 3.2% | 85 to 88% | **0.05 to 0.2%** | as Classic, or a little less |
@@ -150,8 +180,9 @@ The tests that keep it so:
   names, with text at 1.6 times, and every form, also with the keyboard up. Nothing may be off the
   edge, cut off, broken inside a word, overlapping or too small to tap.
 - `LookUseTest`: each look used by tapping and by the keyboard alone: every screen reached and left, a
-  shot typed in, a window resized in the middle of a sketch.
-- `LookTurnTest`: held upright in six sizes, with and without the keyboard, and turned one way and back.
+  shot typed in, a window resized in the middle of a sketch; and in Side by side every button by name, wholly in sight, in nine windows.
+- `LookTurnTest`: held upright in six sizes, with and without the keyboard, and turned one way and back; two panes on every
+  phone sideways.
 - `RingUseTest`: the Radial sketch with a finger, a pen and a mouse, sent as Android's own touch events, on a
   phone, a tablet and a laptop's window: strokes drawn wherever a ring could open, after a rest of 0.7 s
   and across the round buttons; every tool and symbol tapped; flicks up to 15 degrees off; the ring where the

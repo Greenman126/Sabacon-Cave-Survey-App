@@ -188,9 +188,12 @@ fun SurveyListScreen(model: AppModel, home: HomeActions = HomeActions(), startSh
     val low = Field.look.layout == Setout.BIG || Field.look.layout == Setout.MAP
     // In Radial they are on a ring.
     val ringed = Field.look.layout == Setout.RADIAL
+    // Side by side has them in the bar or rail where an open survey's places are.
+    val sided = Field.look.layout == Setout.SIDE
     val card = remember { mutableStateOf(false) }
-    val screen: @Composable () -> Unit = { Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        if (low || ringed) Text("Surveys", Modifier.padding(horizontal = 4.dp, vertical = 6.dp), style = MaterialTheme.typography.titleLarge, color = Field.text)
+    val screen: @Composable () -> Unit = { Column(if (sided) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        if (sided) Unit
+        else if (low || ringed) Text("Surveys", Modifier.padding(horizontal = 4.dp, vertical = 6.dp), style = MaterialTheme.typography.titleLarge, color = Field.text)
         else androidx.compose.foundation.layout.BoxWithConstraints {
             val narrow = maxWidth < 660.dp
             // On a small phone the switch moves to the second row, so the title keeps its room.
@@ -270,7 +273,9 @@ fun SurveyListScreen(model: AppModel, home: HomeActions = HomeActions(), startSh
             surveysRing(ring, home, new = { creating = true }, stats = { model.openAllStats() }, importFile = startImport,
                 importLabel = if (model.importBusy) importLabel else null, look = { choosingLook = true }, card = { card.value = true })
         }) { screen() }
-    } else screen()
+    } else if (sided) SideSurveys(home, onNew = { creating = true }, onStats = { model.openAllStats() }, onImport = startImport,
+        importing = if (model.importBusy) importLabel else null, onLook = { choosingLook = true }) { screen() }
+    else screen()
     if (choosingLook) LookDialog(home.setLook) { choosingLook = false }
     asking?.let { (e, ask) ->
         SurveyAskDialog(e, ask, cardOn = model.card.status.state != cavesurvey.app.backup.CardBackupController.State.OFF,

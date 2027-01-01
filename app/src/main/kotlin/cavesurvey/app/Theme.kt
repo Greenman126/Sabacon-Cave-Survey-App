@@ -193,6 +193,8 @@ fun ToolButton(
     on: Boolean = false,
     solid: Boolean = true,
     enabled: Boolean = true,
+    /** Room either side of the label. */
+    pad: Dp = 10.dp,
 ) {
     val filled = on && solid
     Button(
@@ -200,7 +202,7 @@ fun ToolButton(
         enabled = enabled,
         modifier = modifier.heightIn(min = Field.button).defaultMinSize(minWidth = Field.touch),
         shape = RoundedCornerShape(Field.look.buttonCorner),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = pad, vertical = 4.dp),
         border = if (on && !solid) BorderStroke(1.5.dp, Field.accent) else null,
         colors = ButtonDefaults.buttonColors(
             containerColor = if (filled) Field.accent else Field.raised,

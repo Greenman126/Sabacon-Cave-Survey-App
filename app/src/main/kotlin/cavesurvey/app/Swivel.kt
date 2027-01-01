@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -77,12 +78,17 @@ fun FacingPicker(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("${facingLabel(facing)} · ${bearingLabel(facing + 90)} is to the right",
                 style = MaterialTheme.typography.bodyMedium, color = Field.text, maxLines = 2)
-            if (steps) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ToolButton("−15°", { set(facing - 15) })
-                ToolButton("−5°", { set(facing - 5) })
-                ToolButton("+5°", { set(facing + 5) })
-                ToolButton("+15°", { set(facing + 15) })
-                ToolButton("Best", { set(best) }, on = facing.roundToInt() == best.roundToInt(), solid = false)
+            if (steps) BoxWithConstraints {
+                // On a small phone, or in a narrow pane, the five stand closer rather than run off the edge.
+                val tight = maxWidth < 300.dp
+                val pad = if (tight) 4.dp else 10.dp
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 6.dp)) {
+                    ToolButton("−15°", { set(facing - 15) }, pad = pad)
+                    ToolButton("−5°", { set(facing - 5) }, pad = pad)
+                    ToolButton("+5°", { set(facing + 5) }, pad = pad)
+                    ToolButton("+15°", { set(facing + 15) }, pad = pad)
+                    ToolButton("Best", { set(best) }, on = facing.roundToInt() == best.roundToInt(), solid = false, pad = pad)
+                }
             }
         }
     }

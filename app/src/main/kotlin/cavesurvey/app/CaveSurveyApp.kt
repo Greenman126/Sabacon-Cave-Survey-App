@@ -86,13 +86,19 @@ class CaveSurveyApp : Application() {
         set(v) { getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("allow_sideways", v).apply() }
 
     /**
-     * The look picked on the Surveys screen, or [Looks.START] until one is. What was picked while the looks
-     * were being compared is under an older name ("look") and no longer counts, so the update that made
-     * Radial the app's look opens in it; what is picked from then on stays.
+     * The look picked on the Surveys screen, or [Looks.START] until one is. What was picked in earlier builds is
+     * under older names ("look" while the looks were being compared, "look_picked" while Radial was the app's
+     * look) and no longer counts, so the update that made Side by side the app's look opens in it once,
+     * whatever was picked before; what is picked from then on stays.
      */
     var look: Look
-        get() = Looks.of(getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("look_picked", null))
-        set(v) { getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("look_picked", v.id).apply() }
+        get() = Looks.of(getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("look_chosen", null))
+        set(v) { getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("look_chosen", v.id).apply() }
+
+    /** Whether the Side by side look's Sideways button last left the screen sideways. */
+    var turnedSideways: Boolean
+        get() = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("turned_sideways", false)
+        set(v) { getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("turned_sideways", v).apply() }
 
     /**
      * Whether the shot list shows splay rows. On by default; one setting for every survey.

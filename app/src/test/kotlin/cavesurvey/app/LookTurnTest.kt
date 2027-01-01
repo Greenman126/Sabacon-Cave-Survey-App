@@ -40,6 +40,7 @@ class LookTurnTest {
     @Test fun uprightIsOnlyTheShotsInBig() = open().uprightIsOnlyTheShots(Looks.BIG)
 
     @Test fun panesComeAndGo() = open().panesComeAndGo()
+    @Test fun everyPhoneSidewaysHasTwoPanes() = open().everyPhoneSidewaysHasTwoPanes()
     @Test fun theOtherScreensStayAsTheyWere() = open().theOtherScreensStayAsTheyWere()
     @Test fun aListPutAwayKeepsItsPlace() = open().aListPutAwayKeepsItsPlace()
     @Test fun aTurnShutsTheRing() = open().aTurnShutsTheRing()

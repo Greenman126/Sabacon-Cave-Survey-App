@@ -561,3 +561,19 @@ even where another look had been picked before, and the other four stay under Lo
 were left in it and are on rings now: the Surveys screen's six buttons, and the steps of the plot's 3D and
 projected views. The projected view's 15 degree steps went, as the dial is quicker for a large turn. The APK
 built for each look is gone from the build: there is one again.
+
+### Side by side rebuilt, and the app's look again
+
+1 January 2027. Ways weighed for a look with every button in sight:
+
+- **Two panes on a screen kept upright.** Side by side showed its panes only sideways, and the app stays upright
+  until someone allows turning, on another screen. Turning by itself from the start was passed over, since upright is
+  the wanted start. Instead a button among the places turns the screen there and then, and back.
+- **The places in the sketch.** They were left out on a phone for the drawing's sake, so the plot was two touches away.
+  They are there now, at 7% of the screen.
+- **Symbols on a phone.** One bar held two or three of the eight. A row of their own shows seven for another 5%.
+- **Where panes begin.** 840 dp left out phones 360 dp wide and 740 to 800 tall. At 700 the list keeps
+  its 300 dp and the plot has as much again.
+
+Found on the way, by asking for every button by name in nine windows: **Best** on the projected profile ran off
+the edge of a small phone in every look with bars, and the headings FROM and TO ran together in a narrow list. Both fixed.

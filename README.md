@@ -26,7 +26,7 @@ folder name `Documents/CaveSurvey`, the app id `cavesurvey.app` and the first li
 | `docs/FILES.md` | The survey folder and file formats. |
 | `docs/LINEPLOT.md` | The lineplot screen, how it places stations today, and where Survex plugs in. |
 | `survex/` | Survex's cavern, built for Android and run on the device as a separate program. See `docs/SURVEX.md`. |
-| `docs/LOOKS.md` | Radial, the look the app opens in, and the four others it can have, the research on button size, gloves, walking and dark viewing behind them, and how they fit any window. |
+| `docs/LOOKS.md` | Side by side, the look the app opens in, and the four others it can have, the research on button size, gloves, walking and dark viewing behind them, and how they fit any window. |
 | `docs/SKETCH.md` | The sketch screen: the app's own cave symbols and line styles, SVG files with a stroke log, and strokes that follow loop closure. |
 | `docs/IMPORT.md` | Importing Survex, Compass and TopoDroid files as new surveys. |
 | `docs/CARD-BACKUP.md` | The SD card backup: a copy of each survey kept on the card as you go, and restoring from it. |

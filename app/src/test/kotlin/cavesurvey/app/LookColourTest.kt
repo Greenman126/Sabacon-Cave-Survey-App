@@ -87,7 +87,7 @@ class LookColourTest {
 
     @Test
     fun anUnknownLookIsTheOneTheAppOpensIn() {
-        assertEquals(Looks.RADIAL, Looks.of(null)); assertEquals(Looks.RADIAL, Looks.of("")); assertEquals(Looks.RADIAL, Looks.of("gone"))
+        for (id in listOf(null, "", "gone")) assertEquals(Looks.SIDE, Looks.of(id))
         for (l in Looks.all) assertEquals(l, Looks.of(l.id))
         assertEquals("ids differ", Looks.all.size, Looks.all.map { it.id }.toSet().size)
     }
