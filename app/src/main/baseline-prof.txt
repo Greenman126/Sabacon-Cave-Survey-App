@@ -1,0 +1,4 @@
+# The app's own code, for Android to make ready ahead of its first use instead of while a screen waits for it.
+# Compose's libraries bring lists of their own.
+HSPLcavesurvey/**->**(**)**
+Lcavesurvey/**;

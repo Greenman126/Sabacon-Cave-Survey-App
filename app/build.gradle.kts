@@ -49,12 +49,14 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        // The practice BRIC4 under the instrument button, in every build handed out so far.
+        buildConfigField("boolean", "PRACTICE", "true")
     }
 
     // One fixed debug key, kept in the repository, so every build from GitHub installs over
     // the last one. A new key each build made Android refuse the update, and removing the app
     // to install it cut the new copy off from the survey files the old one made.
-    // It is a debug key only: never use it for a release.
+    // Anyone with the repository has it, so a build for a shop needs a key of its own.
     signingConfigs {
         getByName("debug") {
             storeFile = file("debug.keystore")
@@ -68,8 +70,13 @@ android {
         debug {
             signingConfig = signingConfigs.getByName("debug")
         }
+        // The build to install and use. Android holds a debuggable app back (no code is made ready ahead,
+        // little is inlined, and Compose keeps its checks), which makes every screen several times slower.
+        // Signed with the same key, so it installs over the debug builds handed out before it.
         release {
-            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 

@@ -609,7 +609,7 @@ class AppModel(
             currentSurvey = { survey },
             onRecorded = { r -> background { survey?.let(::checkSurvexFits); onMain { liveShot(r) } } },
             onNotice = { t -> onMain { notice = t } },
-            offerSimulated = BuildConfig.DEBUG)
+            offerSimulated = BuildConfig.PRACTICE)
     }
 
     private fun liveShot(r: LiveShots.Result) {

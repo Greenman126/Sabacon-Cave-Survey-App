@@ -50,6 +50,7 @@ fun Project.configureLibrary() {
         maxHeapSize = "1g"
         systemProperty("crash.rounds", System.getProperty("crash.rounds") ?: "40")
         systemProperty("bench", System.getProperty("bench") ?: "false")
+        systemProperty("speed.survey", System.getProperty("speed.survey") ?: "")
         // -Dupdate.examples=true rewrites the compiled copies of the docs/REUSE.md examples (core).
         System.getProperty("update.examples")?.let { systemProperty("update.examples", it) }
         System.getProperty("jfr")?.let { jvmArgs("-XX:StartFlightRecording=filename=$it,settings=profile") }

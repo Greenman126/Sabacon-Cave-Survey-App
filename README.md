@@ -44,10 +44,11 @@ One library alone, for example the survey formats: `./gradlew :lib:survey-format
 The app needs the Android SDK (Android Studio, or `ANDROID_HOME` set) and the Android NDK,
 which builds Survex's cavern (`ANDROID_NDK_HOME`, or an NDK installed in the SDK):
 
-    ./gradlew :app:assembleDebug
+    ./gradlew :app:assembleRelease
 
-GitHub Actions builds both on every push. The debug APK is attached to each run as
-`sabacon-debug-apk`.
+GitHub Actions builds both on every push. The APK is attached to each run as `sabacon-apk`. It is
+the optimized build, signed with the key in `app/debug.keystore`; a debug build (`assembleDebug`) is several
+times slower on the screen, and is for looking into faults only. `tools/speed` times both on an emulator.
 
 The benchmarks (a 3,000-leg survey and a 4,000-item sketch) are off by default:
 
